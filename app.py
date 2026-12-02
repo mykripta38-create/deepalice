@@ -44,7 +44,7 @@ async def alice_webhook(request: AliceRequest):
         response = client.chat.completions.create(
             model="deepseek-chat", # или deepseek-flash для новой модели
             messages=[
-                {"role": "system", "content": "Ты полезный голосовой ассистент. Отвечай кратко и по делу."},
+                {"role": "system", "content": "Ты голосовой ассистент Алисы. Отвечай на русском языке, кратко и по делу. Не используй форматирование (звездочки, решетки), так как твой ответ будет озвучен голосом."},
                 {"role": "user", "content": user_text}
             ],
             max_tokens=250,
