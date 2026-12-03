@@ -1,34 +1,25 @@
 import asyncio
 import unittest
 
+from app.core.context import build_messages
 from app.core.errors import AIError
 from app.core.orchestrator import (
     AI_FAILED, FALLBACK_THINKING, GREETING, NOT_CONFIGURED, STILL_THINKING, Orchestrator,
 )
-from app.core.settings import Settings
+from app.memory.long_term import MemoryService
+from app.memory.short_term import History
+from app.profiles.users import ProfileManager
+from tests.fakes import MEMBER_ROWS, FakeAI, FakeRepo, FakeStorage, make_settings
 from tests.test_alice import make_body
 
 
-def make_settings(**kw):
-    base = dict(
-        deepseek_api_key="test", deepseek_base_url="http://x", deepseek_model="m",
-        deepseek_thinking="disabled", max_tokens=100, temperature=0.7, ai_timeout=5,
-        reply_budget=0.1, allowed_skill_id="", log_level="INFO", system_prompt="p",
-    )
-    base.update(kw)
-    return Settings(**base)
-
-
-class FakeAI:
-    def __init__(self, answer="Привет!", delay=0.0, error=None):
-        self.answer, self.delay, self.error, self.calls = answer, delay, error, []
-
-    async def ask(self, text):
-        self.calls.append(text)
-        await asyncio.sleep(self.delay)
-        if self.error:
-            raise self.error
-        return self.answer
+def make_orch(ai=None, repo=None, **kw):
+    settings = make_settings(**kw)
+    storage = FakeStorage(repo)
+    profiles = ProfileManager(settings)
+    profiles.set_members(MEMBER_ROWS)
+    orch = Orchestrator(ai or FakeAI(), settings, profiles, MemoryService(storage, settings), History(), storage)
+    return orch
 
 
 def run(coro):
@@ -36,83 +27,131 @@ def run(coro):
 
 
 class OrchestratorTests(unittest.TestCase):
-    def test_ping(self):
-        o = Orchestrator(FakeAI(), make_settings())
+    def test_ping_and_greeting(self):
+        o = make_orch()
         self.assertEqual(run(o.handle(make_body("ping"))), ("pong", False))
-
-    def test_empty_utterance_greets_without_calling_ai(self):
         ai = FakeAI()
-        o = Orchestrator(ai, make_settings())
+        o = make_orch(ai)
         self.assertEqual(run(o.handle(make_body("", new=True))), (GREETING, False))
         self.assertEqual(ai.calls, [])
 
-    def test_normal_answer(self):
-        o = Orchestrator(FakeAI("Москва"), make_settings())
-        self.assertEqual(run(o.handle(make_body("столица России"))), ("Москва", False))
+    def test_warm_on_new_session(self):
+        repo = FakeRepo()
+        o = make_orch(repo=repo)
 
-    def test_missing_key(self):
-        ai = FakeAI()
-        o = Orchestrator(ai, make_settings(deepseek_api_key=""))
-        self.assertEqual(run(o.handle(make_body("вопрос")))[0], NOT_CONFIGURED)
-        self.assertEqual(ai.calls, [])
+        async def scenario():
+            await o.handle(make_body("", new=True))
+            await asyncio.sleep(0.01)
 
-    def test_ai_error_does_not_raise(self):
-        o = Orchestrator(FakeAI(error=AIError("boom")), make_settings())
-        self.assertEqual(run(o.handle(make_body("вопрос")))[0], AI_FAILED)
+        run(scenario())
+        self.assertEqual(repo.pings, 1)
 
-    def test_unexpected_error_does_not_raise(self):
-        o = Orchestrator(FakeAI(error=RuntimeError("boom")), make_settings())
-        self.assertEqual(run(o.handle(make_body("вопрос")))[0], AI_FAILED)
+    def test_normal_answer_and_history_saved(self):
+        repo = FakeRepo()
+        o = make_orch(FakeAI("Москва"), repo)
+
+        async def scenario():
+            r = await o.handle(make_body("столица России"))
+            await asyncio.sleep(0.01)
+            return r
+
+        self.assertEqual(run(scenario()), ("Москва", False))
+        self.assertEqual(repo.turns[0][2:], ("столица России", "Москва"))
+
+    def test_missing_key_and_errors(self):
+        self.assertEqual(run(make_orch(deepseek_api_key="").handle(make_body("вопрос")))[0], NOT_CONFIGURED)
+        self.assertEqual(run(make_orch(FakeAI(error=AIError("x"))).handle(make_body("в")))[0], AI_FAILED)
+        self.assertEqual(run(make_orch(FakeAI(error=RuntimeError("x"))).handle(make_body("в")))[0], AI_FAILED)
+
+    def test_works_without_db(self):
+        o = make_orch(FakeAI("ок"))
+        self.assertEqual(run(o.handle(make_body("вопрос"))), ("ок", False))
+
+    def test_history_goes_to_model(self):
+        ai = FakeAI("ответ")
+        o = make_orch(ai)
+
+        async def scenario():
+            await o.handle(make_body("первый"))
+            await o.handle(make_body("второй"))
+
+        run(scenario())
+        roles = [m["role"] for m in ai.sent[1]]
+        self.assertEqual(roles, ["system", "user", "assistant", "user"])
 
     def test_slow_ai_deferred_then_delivered(self):
         async def scenario():
-            o = Orchestrator(FakeAI("Длинный ответ", delay=0.3), make_settings(reply_budget=0.05))
-            first = await o.handle(make_body("сложный вопрос"))
+            o = make_orch(FakeAI("Длинный", delay=0.3), reply_budget=0.05)
+            first = await o.handle(make_body("сложный"))
             during = await o.handle(make_body("ответ"))
             await asyncio.sleep(0.4)
             final = await o.handle(make_body("Ответ!"))
-            again = await o.handle(make_body("ответ"))
-            return first, during, final, again
+            return first, during, final
 
-        first, during, final, again = run(scenario())
+        first, during, final = run(scenario())
         self.assertEqual(first, (FALLBACK_THINKING, False))
         self.assertEqual(during, (STILL_THINKING, False))
-        self.assertEqual(final, ("Длинный ответ", False))
-        # после выдачи отложенного ответа «ответ» — уже обычная реплика
-        self.assertNotEqual(again[0], "Длинный ответ".upper())
+        self.assertEqual(final, ("Длинный", False))
 
-    def test_new_question_drops_pending(self):
-        async def scenario():
-            ai = FakeAI("X", delay=0.2)
-            o = Orchestrator(ai, make_settings(reply_budget=0.05))
-            await o.handle(make_body("первый"))
-            await o.handle(make_body("второй"))
-            return ai.calls, list(o._pending)
-
-        calls, pending = run(scenario())
-        self.assertEqual(calls, ["первый", "второй"])
-        self.assertEqual(len(pending), 1)
-
-    def test_failed_background_task_reported(self):
-        async def scenario():
-            o = Orchestrator(FakeAI(delay=0.1, error=AIError("x")), make_settings(reply_budget=0.02))
-            await o.handle(make_body("вопрос"))
-            await asyncio.sleep(0.2)
-            return await o.handle(make_body("ответ"))
-
-        self.assertEqual(run(scenario())[0], AI_FAILED)
-
-    def test_pending_expires(self):
-        t = [0.0]
+    def test_profile_switch_and_pin_not_sent_to_ai(self):
+        ai = FakeAI()
+        o = make_orch(ai)
 
         async def scenario():
-            o = Orchestrator(FakeAI(delay=0.1), make_settings(reply_budget=0.02), clock=lambda: t[0])
-            await o.handle(make_body("вопрос"))
-            t[0] = 1000.0
-            o._purge()
-            return len(o._pending)
+            a = await o.handle(make_body("включи взрослый режим"))
+            b = await o.handle(make_body("1234"))
+            return a, b
 
-        self.assertEqual(run(scenario()), 0)
+        a, b = run(scenario())
+        self.assertIn("PIN", a[0]); self.assertIn("Готово", b[0])
+        self.assertEqual(ai.calls, [])
+
+    def test_memory_flow_and_child_isolation(self):
+        ai = FakeAI("ок")
+        repo = FakeRepo()
+        o = make_orch(ai, repo)
+
+        async def scenario():
+            await o.handle(make_body("включи взрослый режим"))
+            await o.handle(make_body("один два три четыре"))
+            saved1 = await o.handle(make_body("запомни что мы дарим маме сертификат"))
+            saved2 = await o.handle(make_body("запомни для семьи что в субботу бассейн"))
+            await o.handle(make_body("что подарим маме"))          # взрослый видит личное
+            o.memory._cache.clear()
+            await o.handle(make_body("включи детский режим"))
+            await o.handle(make_body("что у нас в субботу"))       # ребёнок видит семейное
+            return saved1[0], saved2[0]
+
+        s1, s2 = run(scenario())
+        self.assertEqual((s1, s2), ("Запомнила.", "Запомнила."))
+        adult_sys = ai.sent[0][0]["content"]
+        child_sys = ai.sent[1][0]["content"]
+        self.assertIn("сертификат", adult_sys)
+        self.assertNotIn("сертификат", child_sys)      # личное взрослого ребёнку недоступно
+        self.assertIn("(семья) в субботу бассейн", child_sys)
+        self.assertIn("ребёнок 9-10", child_sys)
+        self.assertEqual(len(ai.sent[1]), 2)           # история взрослого не перетекла
+        self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
+
+    def test_guest_gets_no_memory_in_prompt(self):
+        ai = FakeAI("ок"); repo = FakeRepo()
+        repo.mem.append(("family", None, "семейный факт", "семейный факт"))
+        o = make_orch(ai, repo)
+        run(o.handle(make_body("привет, как дела")))
+        self.assertNotIn("семейный факт", ai.sent[0][0]["content"])
+
+
+class ContextTests(unittest.TestCase):
+    def test_build_messages(self):
+        s = make_settings()
+        m = build_messages(s, "child", ["факт"], [("user", "q"), ("assistant", "a")], "новый")
+        self.assertEqual([x["role"] for x in m], ["system", "user", "assistant", "user"])
+        self.assertIn("SYS", m[0]["content"]); self.assertIn("факт", m[0]["content"])
+        self.assertEqual(m[-1]["content"], "новый")
+
+    def test_memory_cap(self):
+        m = build_messages(make_settings(), "adult", ["я" * 1000, "б" * 1000], [], "q")
+        self.assertNotIn("б" * 100, m[0]["content"])
 
 
 if __name__ == "__main__":

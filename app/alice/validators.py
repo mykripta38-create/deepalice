@@ -33,3 +33,12 @@ def get_session_id(body: dict) -> str:
 def is_ping(utterance: str) -> bool:
     """Яндекс при проверке навыка шлёт «ping»."""
     return utterance.lower() == "ping"
+
+
+def get_device_key(body: dict) -> str:
+    """Ключ устройства для хранения режима. Это НЕ доказательство личности говорящего."""
+    session = body["session"]
+    app_info = session.get("application")
+    if isinstance(app_info, dict) and app_info.get("application_id"):
+        return str(app_info["application_id"])
+    return str(session.get("user_id") or session["session_id"])

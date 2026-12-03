@@ -1,0 +1,78 @@
+import unittest
+
+from app.core.router import parse_intent
+from app.profiles.users import ProfileManager
+from tests.fakes import MEMBER_ROWS, make_settings
+
+
+def say(pm, text, dev="d1"):
+    return pm.handle(dev, text, parse_intent(text))
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.t = [0.0]
+        self.pm = ProfileManager(make_settings(), clock=lambda: self.t[0])
+        self.pm.set_members(MEMBER_ROWS)
+
+    def test_default_is_guest(self):
+        self.assertEqual(self.pm.current("d1").role, "guest")
+
+    def test_child_mode_without_pin(self):
+        self.assertIn("детский", say(self.pm, "включи детский режим"))
+        self.assertEqual(self.pm.current("d1").role, "child")
+
+    def test_adult_requires_pin(self):
+        self.assertIn("PIN", say(self.pm, "взрослый режим"))
+        self.assertEqual(self.pm.current("d1").role, "guest")  # пока не подтверждено
+        self.assertIn("Готово", say(self.pm, "один два три четыре"))
+        self.assertEqual(self.pm.current("d1").slot, "adult1")
+
+    def test_wrong_pin_and_lockout(self):
+        say(self.pm, "взрослый режим")
+        self.assertIn("Неверный", say(self.pm, "1111"))
+        self.assertIn("Неверный", say(self.pm, "2222"))
+        self.assertIn("пять минут", say(self.pm, "3333"))
+        self.assertEqual(self.pm.current("d1").role, "guest")
+        self.assertIn("Слишком много", say(self.pm, "взрослый режим"))
+        self.t[0] += 301
+        self.assertIn("PIN", say(self.pm, "взрослый режим"))
+
+    def test_adult_expires_and_sliding_window(self):
+        say(self.pm, "взрослый режим"); say(self.pm, "1234")
+        self.t[0] += 20 * 60
+        self.assertEqual(self.pm.current("d1").role, "adult")  # окно продлилось
+        self.t[0] += 20 * 60
+        self.assertEqual(self.pm.current("d1").role, "adult")
+        self.t[0] += 31 * 60
+        self.assertEqual(self.pm.current("d1").role, "guest")
+
+    def test_child_back_to_adult_needs_pin(self):
+        say(self.pm, "взрослый режим"); say(self.pm, "1234")
+        say(self.pm, "детский режим")
+        self.assertEqual(self.pm.current("d1").role, "child")
+        self.assertIn("PIN", say(self.pm, "взрослый режим"))
+
+    def test_cancel_and_non_pin_utterance(self):
+        say(self.pm, "взрослый режим")
+        self.assertIn("остаёмся", say(self.pm, "отмена"))
+        say(self.pm, "взрослый режим")
+        self.assertIsNone(say(self.pm, "расскажи анекдот"))  # не PIN: обычная реплика
+        self.assertIn("Неверный", say(self.pm, "взрослый режим") and say(self.pm, "9999"))
+
+    def test_no_pin_configured(self):
+        pm = ProfileManager(make_settings(adult_pin=""), clock=lambda: 0.0)
+        self.assertIn("не настроен", say(pm, "взрослый режим"))
+
+    def test_devices_isolated(self):
+        say(self.pm, "детский режим", "a")
+        self.assertEqual(self.pm.current("b").role, "guest")
+
+    def test_exit(self):
+        say(self.pm, "взрослый режим"); say(self.pm, "1234")
+        self.assertIn("Вышла", say(self.pm, "выключи взрослый режим"))
+        self.assertEqual(self.pm.current("d1").role, "guest")
+
+
+if __name__ == "__main__":
+    unittest.main()

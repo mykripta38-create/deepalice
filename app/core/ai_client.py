@@ -14,17 +14,14 @@ class DeepSeekClient:
         self.settings = settings
         self._http = http or httpx.AsyncClient(timeout=settings.ai_timeout)
 
-    async def ask(self, user_text: str) -> str:
+    async def ask(self, messages: list[dict]) -> str:
         s = self.settings
         if not s.deepseek_api_key:
             raise AIError("DEEPSEEK_API_KEY не задан")
 
         payload: dict = {
             "model": s.deepseek_model,
-            "messages": [
-                {"role": "system", "content": s.system_prompt},
-                {"role": "user", "content": user_text},
-            ],
+            "messages": messages,
             "max_tokens": s.max_tokens,
             "temperature": s.temperature,
         }

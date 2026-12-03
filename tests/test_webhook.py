@@ -10,15 +10,15 @@ class WebhookTests(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
 
-        from app.core.orchestrator import Orchestrator
         from app.main import app
-        from tests.test_orchestrator import FakeAI, make_settings
+        from tests.fakes import FakeAI, make_settings
+        from tests.test_orchestrator import make_orch
 
         self.cm = TestClient(app)
         self.client = self.cm.__enter__()
         settings = make_settings(reply_budget=1.0)
         app.state.settings = settings
-        app.state.orchestrator = Orchestrator(FakeAI("Привет, это тест"), settings)
+        app.state.orchestrator = make_orch(FakeAI("Привет, это тест"), reply_budget=1.0)
 
     def tearDown(self):
         self.cm.__exit__(None, None, None)

@@ -36,6 +36,15 @@ class Settings:
     allowed_skill_id: str  # если задан, принимаем запросы только этого навыка
     log_level: str
     system_prompt: str
+    database_url: str = ""
+    history_retention_days: int = 30
+    adult_pin: str = ""  # PIN для взрослых режимов; пусто = взрослые режимы выключены
+    default_role: str = "guest"  # guest или child
+    adult_unlock_minutes: int = 30
+    context_timeout: float = 0.6  # сколько ждём память из БД до ответа, сек
+    memory_limit: int = 15
+    history_turns: int = 6
+
 
 
 def load_settings() -> Settings:
@@ -51,4 +60,14 @@ def load_settings() -> Settings:
         allowed_skill_id=os.environ.get("ALLOWED_SKILL_ID", ""),
         log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
         system_prompt=os.environ.get("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
+        database_url=os.environ.get("DATABASE_URL", ""),
+        history_retention_days=_int("HISTORY_RETENTION_DAYS", 30),
+        adult_pin=os.environ.get("ADULT_PIN", ""),
+        default_role=os.environ.get("DEFAULT_ROLE", "guest").lower()
+        if os.environ.get("DEFAULT_ROLE", "guest").lower() in ("guest", "child")
+        else "guest",
+        adult_unlock_minutes=_int("ADULT_UNLOCK_MINUTES", 30),
+        context_timeout=_float("CONTEXT_TIMEOUT_SECONDS", 0.6),
+        memory_limit=_int("MEMORY_LIMIT", 15),
+        history_turns=_int("HISTORY_TURNS", 6),
     )
