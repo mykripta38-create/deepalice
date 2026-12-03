@@ -9,10 +9,17 @@ from app.alice.webhook import router as alice_router
 from app.core.ai_client import DeepSeekClient
 from app.core.orchestrator import Orchestrator
 from app.core.settings import load_settings
-from app.database.session import Storage, init_storage
+from app.database.storage import Storage
 from app.memory.long_term import MemoryService
 from app.memory.short_term import History
 from app.profiles.users import ProfileManager
+
+try:  # БД необязательна: при проблеме с драйверами бот работает как на этапе 2
+    from app.database.session import init_storage
+    DB_IMPORT_ERROR = None
+except Exception as exc:  # noqa: BLE001
+    init_storage = None
+    DB_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
 
 settings = load_settings()
 logging.basicConfig(
@@ -41,9 +48,15 @@ async def lifespan(app: FastAPI):
     logger.info("Запуск: модель=%s", settings.deepseek_model)
 
     # БД поднимаем в фоне: сервис отвечает Алисе сразу, даже если Neon ещё просыпается
-    init_task = asyncio.create_task(init_storage(settings, storage, profiles))
+    init_task = None
+    if init_storage is not None:
+        init_task = asyncio.create_task(init_storage(settings, storage, profiles))
+    else:
+        storage.state = "failed"
+        logger.error("Слой БД не загрузился, работаем без памяти: %s", DB_IMPORT_ERROR)
     yield
-    init_task.cancel()
+    if init_task is not None:
+        init_task.cancel()
     if storage.engine is not None:
         await storage.engine.dispose()
     await ai.aclose()

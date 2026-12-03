@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from app.database.repository import Repository
+from app.database.storage import Storage
 from app.profiles.modes import DEFAULT_MEMBERS
 
 logger = logging.getLogger(__name__)
@@ -39,15 +40,6 @@ def run_migrations(url: str) -> None:
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
     cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     command.upgrade(cfg, "head")
-
-
-class Storage:
-    """Держатель БД. repo появляется, когда миграции применены (в фоне после старта)."""
-
-    def __init__(self) -> None:
-        self.repo: Repository | None = None
-        self.engine: AsyncEngine | None = None
-        self.state = "off"  # off / starting / ready / failed
 
 
 async def init_storage(settings, storage: Storage, profiles) -> None:
