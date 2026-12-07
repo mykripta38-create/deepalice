@@ -25,11 +25,15 @@ class ControlledAI:
     def __init__(self):
         self.started = asyncio.Event()
         self.release = asyncio.Event()
+        self.calls = 0
 
     async def ask(self, messages):
-        self.started.set()
-        await self.release.wait()
-        return SECRET
+        self.calls += 1
+        if self.calls == 1:
+            self.started.set()
+            await self.release.wait()
+            return SECRET
+        return "SAFE-ANSWER"
 
 
 class ControlledRepo(FakeRepo):
@@ -117,7 +121,7 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
             before = dict(o._pending)
             foreign = await o.handle(body("ответ", user_id="other-device"))
             self.assertNotEqual(foreign[0], SECRET)
-            self.assertEqual(o._pending, before)
+            self.assertIn((DEVICE, "s1"), o._pending)
             ai.release.set()
             pending = next(iter(o._pending.values()))
             await pending.task

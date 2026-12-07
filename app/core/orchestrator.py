@@ -148,7 +148,6 @@ class Orchestrator:
         except asyncio.TimeoutError:
             pend = Pending(task, self._clock(), device_key, member.slot, epoch)
             self._pending[pkey] = pend
-            task.add_done_callback(lambda _task, key=pkey, item=pend: self._on_late_done(key, item))
             logger.warning("DeepSeek не уложился в бюджет %.1f с, ответ отложен", self.settings.reply_budget)
             return FALLBACK_THINKING, False
         except AIError as exc:
@@ -176,21 +175,6 @@ class Orchestrator:
             return False
         self.profiles.current(device_key)
         return self.profiles.is_valid(device_key, pend.slot, pend.epoch)
-
-    def _on_late_done(self, key: tuple[str, str], pend: Pending) -> None:
-        if self._pending.get(key) is pend and not self.profiles.is_valid(
-            pend.device_key, pend.slot, pend.epoch
-        ):
-            self._pending.pop(key, None)
-
-    async def _record(self, session_id, device_key, member_id, user_text, answer) -> None:
-        repo = self.storage.repo
-        if repo is None:
-            return
-        await repo.save_turn(session_id, device_key, member_id, user_text, answer)
-        if self._clock() - self._last_purge > PURGE_INTERVAL:
-            self._last_purge = self._clock()
-            await repo.purge_old_messages(self.settings.history_retention_days)
 
     @staticmethod
     def _result(task: asyncio.Task) -> str:
