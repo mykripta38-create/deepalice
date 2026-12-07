@@ -165,6 +165,28 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
 
         asyncio.run(scenario())
 
+    def test_private_context_is_not_sent_to_ai_if_profile_changes_during_db_read(self):
+        async def scenario():
+            ai = ControlledAI()
+            repo = ControlledRepo()
+            repo.mem.append(("personal", 1, SECRET, "private-regression-5519"))
+            o, profiles, _, history, _ = build(ai=ai, repo=repo, reply_budget=1.0)
+            await unlock_adult(o)
+
+            request = asyncio.create_task(o.handle(body("обычный вопрос")))
+            await repo.read_started.wait()
+
+            # Переключение происходит, пока запрос ещё ожидает чтения приватной памяти.
+            profiles.handle(DEVICE, "детский режим", parse_intent("детский режим"))
+            repo.release_read.set()
+
+            result = await request
+            self.assertEqual(result, (STALE_ANSWER, False))
+            self.assertEqual(ai.calls, 0, "DeepSeek не должен получить запрос со старой памятью")
+            self.assertEqual(history.get("s1:adult1"), [])
+
+        asyncio.run(scenario())
+
     def test_memory_list_is_not_returned_after_access_changes(self):
         async def scenario():
             repo = ControlledRepo()
