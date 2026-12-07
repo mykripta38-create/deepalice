@@ -134,6 +134,10 @@ class Orchestrator:
             return NOT_CONFIGURED, False
 
         memory_lines = await self.memory.context_for(member)
+        # Профиль мог измениться, пока БД читала личную/семейную память.
+        # Не отправляем устаревший приватный контекст во внешний API.
+        if not self.profiles.is_valid(device_key, member.slot, epoch):
+            return STALE_ANSWER, False
         hist_key = f"{session_id}:{member.slot}"  # история не перетекает между профилями
         messages = build_messages(
             self.settings, member.role, memory_lines, self.history.get(hist_key), utterance
