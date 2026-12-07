@@ -48,10 +48,10 @@ class ControlledRepo(FakeRepo):
         return await super().list_memories(scope, member_id, limit)
 
 
-def build(ai=None, repo=None, now=None, reply_budget=0.05, context_timeout=2.0):
+def build(ai=None, repo=None, now=None, reply_budget=0.05, context_timeout=2.0, unlock_minutes=30):
     clock_value = now if now is not None else [0.0]
     clock = lambda: clock_value[0]
-    settings = make_settings(reply_budget=reply_budget, context_timeout=context_timeout)
+    settings = make_settings(reply_budget=reply_budget, context_timeout=context_timeout, adult_unlock_minutes=unlock_minutes)
     repository = repo or FakeRepo()
     storage = FakeStorage(repository)
     profiles = ProfileManager(settings, clock=clock)
@@ -184,11 +184,11 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
     def test_expiry_invalidates_epoch_and_pending(self):
         async def scenario():
             ai = ControlledAI()
-            o, profiles, repo, history, now = build(ai)
+            o, profiles, repo, history, now = build(ai, unlock_minutes=1)
             await unlock_adult(o)
             await o.handle(body("вопрос"))
             await ai.started.wait()
-            now[0] = 3601
+            now[0] = 61
             ai.release.set()
             pending = next(iter(o._pending.values()))
             await pending.task
