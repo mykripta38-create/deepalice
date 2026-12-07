@@ -176,6 +176,15 @@ class Orchestrator:
         self.profiles.current(device_key)
         return self.profiles.is_valid(device_key, pend.slot, pend.epoch)
 
+    async def _record(self, session_id, device_key, member_id, user_text, answer) -> None:
+        repo = self.storage.repo
+        if repo is None:
+            return
+        await repo.save_turn(session_id, device_key, member_id, user_text, answer)
+        if self._clock() - self._last_purge > PURGE_INTERVAL:
+            self._last_purge = self._clock()
+            await repo.purge_old_messages(self.settings.history_retention_days)
+
     @staticmethod
     def _result(task: asyncio.Task) -> str:
         try:
