@@ -26,6 +26,7 @@ class ProfileState:
     awaiting: str | None = None
     fails: int = 0
     locked_until: float = 0.0
+    epoch: int = 0
 
 
 class ProfileManager:
@@ -64,10 +65,23 @@ class ProfileManager:
         if member.role == "adult":
             if st.adult_until <= now:
                 st.slot = self._default_slot()
+                st.epoch += 1
                 member = self.members[st.slot]
             else:
                 st.adult_until = now + self.settings.adult_unlock_minutes * 60
         return member
+
+    def epoch(self, device_key: str) -> int:
+        return self._state(device_key).epoch
+
+    def is_valid(self, device_key: str, slot: str, epoch: int) -> bool:
+        st = self._states.get(device_key)
+        if st is None or st.slot != slot or st.epoch != epoch:
+            return False
+        member = self.members.get(slot)
+        if member is None:
+            return False
+        return member.role != "adult" or st.adult_until > self._clock()
 
     # --- команды ---
     def handle(self, device_key: str, raw: str, intent: Intent | None) -> str | None:
@@ -90,6 +104,7 @@ class ProfileManager:
             return f"Сейчас включён режим: {self.current(device_key).name}."
         if intent.kind == "exit":
             st.slot, st.adult_until, st.awaiting = self._default_slot(), 0.0, None
+            st.epoch += 1
             return f"Вышла из взрослого режима. Сейчас: {self.members[st.slot].name}."
         if intent.kind == "switch":
             return self._switch(st, intent.target, now)
@@ -101,6 +116,7 @@ class ProfileManager:
             return "Такого режима нет."
         if member.role != "adult":
             st.slot, st.adult_until, st.awaiting = slot, 0.0, None
+            st.epoch += 1
             return "Включаю детский режим." if member.role == "child" else "Включаю режим гостя."
         if not self.settings.adult_pin:
             return "Взрослый режим не настроен. Задайте PIN в настройках сервера."
@@ -117,6 +133,7 @@ class ProfileManager:
         if pin and hmac.compare_digest(digits.encode(), pin.encode()):
             st.slot, st.fails = slot, 0
             st.adult_until = now + self.settings.adult_unlock_minutes * 60
+            st.epoch += 1
             return f"Готово. Режим: {self.members[slot].name}."
         st.fails += 1
         if st.fails >= MAX_FAILS:
