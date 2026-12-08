@@ -4,7 +4,7 @@ import unittest
 from app.core.context import build_messages
 from app.core.errors import AIError
 from app.core.orchestrator import (
-    AI_FAILED, FALLBACK_THINKING, GREETING, NOT_CONFIGURED, STILL_THINKING, Orchestrator,
+    AI_FAILED, FALLBACK_THINKING, GREETING, NOT_CONFIGURED, STILL_THINKING, STALE_ANSWER, Orchestrator,
 )
 from app.memory.long_term import MemoryService
 from app.memory.short_term import History
@@ -132,6 +132,85 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("ребёнок школьного возраста", child_sys)
         self.assertEqual(len(ai.sent[1]), 2)           # история взрослого не перетекла
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
+
+
+    def test_switch_during_memory_read_blocks_private_context_from_ai(self):
+        async def scenario():
+            ai = FakeAI("не должно быть вызвано")
+            repo = FakeRepo()
+            repo.mem.append(("personal", 3, "секрет Вики", "секрет вики"))
+            o = make_orch(ai, repo)
+            o.profiles.handle("d1", "включи режим Вики", __import__("app.core.router", fromlist=["parse_intent"]).parse_intent("включи режим Вики"))
+            entered, release = asyncio.Event(), asyncio.Event()
+            original = o.memory.context_for
+
+            async def blocked_context(member):
+                entered.set()
+                await release.wait()
+                return await original(member)
+
+            o.memory.context_for = blocked_context
+            task = asyncio.create_task(o.handle(make_body("вопрос Вики")))
+            await entered.wait()
+            o.profiles.handle("d1", "включи режим Саши", __import__("app.core.router", fromlist=["parse_intent"]).parse_intent("включи режим Саши"))
+            release.set()
+            result = await task
+            await asyncio.sleep(0)
+            return o, ai, repo, result
+
+        o, ai, repo, result = run(scenario())
+        self.assertEqual(result, (STALE_ANSWER, False))
+        self.assertEqual(ai.calls, [])
+        self.assertEqual(o.history.get("session-1:child1"), [])
+        self.assertEqual(o.history.get("session-1:child2"), [])
+        self.assertEqual(repo.turns, [])
+
+    def test_switch_during_pending_ai_discards_stale_answer_and_archive(self):
+        async def scenario():
+            started, release = asyncio.Event(), asyncio.Event()
+
+            class BlockingAI:
+                def __init__(self):
+                    self.sent = []
+
+                async def ask(self, messages):
+                    self.sent.append(messages)
+                    started.set()
+                    await release.wait()
+                    return "ответ Вики"
+
+            ai = BlockingAI()
+            repo = FakeRepo()
+            o = make_orch(ai, repo, reply_budget=0.05)
+            from app.core.router import parse_intent
+            o.profiles.handle("d1", "включи режим Вики", parse_intent("включи режим Вики"))
+            first = await o.handle(make_body("вопрос Вики"))
+            await started.wait()
+            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
+            release.set()
+            await asyncio.sleep(0.02)
+            return o, repo, first
+
+        o, repo, first = run(scenario())
+        self.assertEqual(first, (FALLBACK_THINKING, False))
+        self.assertEqual(o.history.get("session-1:child1"), [])
+        self.assertEqual(o.history.get("session-1:child2"), [])
+        self.assertEqual(repo.turns, [])
+
+    def test_short_term_history_is_separate_for_two_children_in_same_session(self):
+        ai = FakeAI("ответ")
+        o = make_orch(ai)
+
+        async def scenario():
+            from app.core.router import parse_intent
+            o.profiles.handle("d1", "включи режим Вики", parse_intent("включи режим Вики"))
+            await o.handle(make_body("вопрос Вики"))
+            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
+            await o.handle(make_body("вопрос Саши"))
+
+        run(scenario())
+        self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
+        self.assertEqual(ai.sent[1][-1]["content"], "вопрос Саши")
 
     def test_guest_gets_no_memory_in_prompt(self):
         ai = FakeAI("ок"); repo = FakeRepo()
