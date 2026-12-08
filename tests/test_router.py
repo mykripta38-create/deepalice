@@ -6,11 +6,13 @@ from app.core.text import extract_digits, looks_secret
 
 class RouterTests(unittest.TestCase):
     def test_profile_switch(self):
-        self.assertEqual(parse_intent("Включи детский режим").target, "child")
+        self.assertEqual(parse_intent("Включи детский режим").target, "child1")
+        self.assertEqual(parse_intent("включи детский режим второго ребёнка").target, "child2")
+        self.assertEqual(parse_intent("режим ребёнка 2").target, "child2")
         self.assertEqual(parse_intent("режим гостя").target, "guest")
         self.assertEqual(parse_intent("взрослый режим").target, "adult1")
         self.assertEqual(parse_intent("включи взрослый режим два").target, "adult2")
-        self.assertEqual(parse_intent("я ребёнок").target, "child")
+        self.assertEqual(parse_intent("я ребёнок").target, "child1")
         self.assertEqual(parse_intent("выключи взрослый режим").kind, "exit")
         self.assertEqual(parse_intent("какой сейчас режим?").kind, "status")
 
