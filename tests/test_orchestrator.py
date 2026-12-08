@@ -2,6 +2,7 @@ import asyncio
 import unittest
 
 from app.core.context import build_messages
+from app.core.router import parse_intent
 from app.core.errors import AIError
 from app.core.orchestrator import (
     AI_FAILED, FALLBACK_THINKING, GREETING, NOT_CONFIGURED, STILL_THINKING, STALE_ANSWER, Orchestrator,
@@ -140,7 +141,7 @@ class OrchestratorTests(unittest.TestCase):
             repo = FakeRepo()
             repo.mem.append(("personal", 3, "секрет Вики", "секрет вики"))
             o = make_orch(ai, repo)
-            o.profiles.handle("d1", "включи режим Вики", __import__("app.core.router", fromlist=["parse_intent"]).parse_intent("включи режим Вики"))
+            o.profiles.handle("u1", "включи режим Вики", parse_intent("включи режим Вики"))
             entered, release = asyncio.Event(), asyncio.Event()
             original = o.memory.context_for
 
@@ -152,7 +153,7 @@ class OrchestratorTests(unittest.TestCase):
             o.memory.context_for = blocked_context
             task = asyncio.create_task(o.handle(make_body("вопрос Вики")))
             await entered.wait()
-            o.profiles.handle("d1", "включи режим Саши", __import__("app.core.router", fromlist=["parse_intent"]).parse_intent("включи режим Саши"))
+            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
             release.set()
             result = await task
             await asyncio.sleep(0)
@@ -161,8 +162,8 @@ class OrchestratorTests(unittest.TestCase):
         o, ai, repo, result = run(scenario())
         self.assertEqual(result, (STALE_ANSWER, False))
         self.assertEqual(ai.calls, [])
-        self.assertEqual(o.history.get("session-1:child1"), [])
-        self.assertEqual(o.history.get("session-1:child2"), [])
+        self.assertEqual(o.history.get("s1:child1"), [])
+        self.assertEqual(o.history.get("s1:child2"), [])
         self.assertEqual(repo.turns, [])
 
     def test_switch_during_pending_ai_discards_stale_answer_and_archive(self):
@@ -182,7 +183,6 @@ class OrchestratorTests(unittest.TestCase):
             ai = BlockingAI()
             repo = FakeRepo()
             o = make_orch(ai, repo, reply_budget=0.05)
-            from app.core.router import parse_intent
             o.profiles.handle("d1", "включи режим Вики", parse_intent("включи режим Вики"))
             first = await o.handle(make_body("вопрос Вики"))
             await started.wait()
