@@ -129,7 +129,7 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("сертификат", adult_sys)
         self.assertNotIn("сертификат", child_sys)      # личное взрослого ребёнку недоступно
         self.assertIn("(семья) в субботу бассейн", child_sys)
-        self.assertIn("ребёнок 9-10", child_sys)
+        self.assertIn("ребёнок школьного возраста", child_sys)
         self.assertEqual(len(ai.sent[1]), 2)           # история взрослого не перетекла
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
 
