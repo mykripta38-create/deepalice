@@ -84,6 +84,7 @@ class FakeStorage:
 MEMBER_ROWS = [
     {"id": 1, "slot": "adult1", "name": "Взрослый 1", "role": "adult", "settings": {}},
     {"id": 2, "slot": "adult2", "name": "Взрослый 2", "role": "adult", "settings": {}},
-    {"id": 3, "slot": "child", "name": "Ребёнок", "role": "child", "settings": {}},
-    {"id": 4, "slot": "guest", "name": "Гость", "role": "guest", "settings": {}},
+    {"id": 3, "slot": "child1", "name": "Ребёнок 1", "role": "child", "settings": {}},
+    {"id": 4, "slot": "child2", "name": "Ребёнок 2", "role": "child", "settings": {}},
+    {"id": 5, "slot": "guest", "name": "Гость", "role": "guest", "settings": {}},
 ]
