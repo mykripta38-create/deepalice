@@ -51,7 +51,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.pm.current("d1").slot, "child1")
 
     def test_legacy_guest_phrase_still_switches_to_guest(self):
-        self.assertIsNone(say(self.pm, "я гость"))
+        self.assertIn("гост", say(self.pm, "я гость"))
         self.assertEqual(self.pm.current("d1").slot, "guest")
 
     def test_adult_requires_pin_for_both_legacy_and_new_phrases(self):
