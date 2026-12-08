@@ -19,20 +19,40 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.pm.current("d1").role, "guest")
 
     def test_child_mode_without_pin(self):
-        self.assertIn("детский", say(self.pm, "включи детский режим"))
+        reply = say(self.pm, "включи детский режим")
+        self.assertIn("Вика", reply)
         self.assertEqual(self.pm.current("d1").slot, "child1")
 
     def test_two_children_have_independent_profiles(self):
-        self.assertIn("Саша", say(self.pm, "включи детский режим второго ребёнка"))
+        reply = say(self.pm, "включи детский режим второго ребёнка")
+        self.assertIn("Саша", reply)
         self.assertEqual(self.pm.current("d1").slot, "child2")
         self.assertEqual(self.pm.current("d1").id, 4)
         say(self.pm, "включи детский режим первого ребёнка")
         self.assertEqual(self.pm.current("d1").slot, "child1")
         self.assertEqual(self.pm.current("d1").id, 3)
 
+    def test_status_speaks_exact_active_child_profile(self):
+        say(self.pm, "включи режим второго ребенка")
+        self.assertEqual(
+            say(self.pm, "Алиса, какой режим сейчас?"),
+            "Сейчас активен профиль: Саша. Режим: детский.",
+        )
+        say(self.pm, "переключи на Вику")
+        self.assertEqual(
+            say(self.pm, "подскажи какой профиль сейчас"),
+            "Сейчас активен профиль: Вика. Режим: детский.",
+        )
+
+    def test_switch_by_child_name(self):
+        self.assertIn("Саша", say(self.pm, "включи режим Саши"))
+        self.assertEqual(self.pm.current("d1").slot, "child2")
+        self.assertIn("Вика", say(self.pm, "переключи на Вику"))
+        self.assertEqual(self.pm.current("d1").slot, "child1")
+
     def test_adult_requires_pin(self):
         self.assertIn("PIN", say(self.pm, "взрослый режим"))
-        self.assertEqual(self.pm.current("d1").role, "guest")  # пока не подтверждено
+        self.assertEqual(self.pm.current("d1").role, "guest")
         self.assertIn("Готово", say(self.pm, "один два три четыре"))
         self.assertEqual(self.pm.current("d1").slot, "adult1")
 
@@ -49,7 +69,7 @@ class ProfileTests(unittest.TestCase):
     def test_adult_expires_and_sliding_window(self):
         say(self.pm, "взрослый режим"); say(self.pm, "1234")
         self.t[0] += 20 * 60
-        self.assertEqual(self.pm.current("d1").role, "adult")  # окно продлилось
+        self.assertEqual(self.pm.current("d1").role, "adult")
         self.t[0] += 20 * 60
         self.assertEqual(self.pm.current("d1").role, "adult")
         self.t[0] += 31 * 60
@@ -65,7 +85,7 @@ class ProfileTests(unittest.TestCase):
         say(self.pm, "взрослый режим")
         self.assertIn("остаёмся", say(self.pm, "отмена"))
         say(self.pm, "взрослый режим")
-        self.assertIsNone(say(self.pm, "расскажи анекдот"))  # не PIN: обычная реплика
+        self.assertIsNone(say(self.pm, "расскажи анекдот"))
         self.assertIn("Неверный", say(self.pm, "взрослый режим") and say(self.pm, "9999"))
 
     def test_no_pin_configured(self):
@@ -78,7 +98,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_exit(self):
         say(self.pm, "взрослый режим"); say(self.pm, "1234")
-        self.assertIn("Вышла", say(self.pm, "выключи взрослый режим"))
+        self.assertIn("Вышли", say(self.pm, "выключи взрослый режим"))
         self.assertEqual(self.pm.current("d1").role, "guest")
 
 
