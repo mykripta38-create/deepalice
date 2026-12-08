@@ -119,7 +119,7 @@ class OrchestratorTests(unittest.TestCase):
             saved2 = await o.handle(make_body("запомни для семьи что в субботу бассейн"))
             await o.handle(make_body("что подарим маме"))          # взрослый видит личное
             o.memory._cache.clear()
-            await o.handle(make_body("включи детский режим"))
+            await o.handle(make_body("включи детский режим Вики"))
             await o.handle(make_body("что у нас в субботу"))       # ребёнок видит семейное
             return saved1[0], saved2[0]
 
@@ -153,7 +153,7 @@ class OrchestratorTests(unittest.TestCase):
             o.memory.context_for = blocked_context
             task = asyncio.create_task(o.handle(make_body("вопрос Вики")))
             await entered.wait()
-            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
+            o.profiles.handle("u1", "включи режим Саши", parse_intent("включи режим Саши"))
             release.set()
             result = await task
             await asyncio.sleep(0)
@@ -193,8 +193,8 @@ class OrchestratorTests(unittest.TestCase):
 
         o, repo, first = run(scenario())
         self.assertEqual(first, (FALLBACK_THINKING, False))
-        self.assertEqual(o.history.get("session-1:child1"), [])
-        self.assertEqual(o.history.get("session-1:child2"), [])
+        self.assertEqual(o.history.get("s1:child1"), [])
+        self.assertEqual(o.history.get("s1:child2"), [])
         self.assertEqual(repo.turns, [])
 
     def test_short_term_history_is_separate_for_two_children_in_same_session(self):
