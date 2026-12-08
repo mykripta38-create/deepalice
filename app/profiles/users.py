@@ -40,14 +40,19 @@ class ProfileManager:
 
     # --- участники ---
     def set_members(self, rows: list[dict]) -> None:
-        for r in rows:
-            self.members[r["slot"]] = Member(
+        loaded = {
+            r["slot"]: Member(
                 slot=r["slot"], name=r["name"], role=r["role"], id=r["id"],
                 settings=dict(r.get("settings") or {}),
             )
+            for r in rows
+        }
+        if loaded:
+            # Не оставляем в памяти процесса устаревшие слоты из DEFAULT_MEMBERS.
+            self.members = loaded
 
     def _default_slot(self) -> str:
-        return "child" if self.settings.default_role == "child" else "guest"
+        return "child1" if self.settings.default_role == "child" else "guest"
 
     def _state(self, device_key: str) -> ProfileState:
         st = self._states.get(device_key)
@@ -117,7 +122,10 @@ class ProfileManager:
         if member.role != "adult":
             st.slot, st.adult_until, st.awaiting = slot, 0.0, None
             st.epoch += 1
-            return "Включаю детский режим." if member.role == "child" else "Включаю режим гостя."
+            return (
+                f"Включаю детский режим. Профиль: {member.name}."
+                if member.role == "child" else "Включаю режим гостя."
+            )
         if not self.settings.adult_pin:
             return "Взрослый режим не настроен. Задайте PIN в настройках сервера."
         if st.locked_until > now:
