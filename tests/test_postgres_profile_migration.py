@@ -36,6 +36,13 @@ class PostgresProfileMigrationTests(unittest.TestCase):
 
 
     def test_ensure_members_after_migration_is_idempotent(self):
+        with self.engine.begin() as conn:
+            conn.execute(sa.text("""
+                INSERT INTO family_members (slot, name, role, settings)
+                VALUES ('child', 'Ребёнок', 'child', '{}'::json)
+            """))
+        command.upgrade(self.config, "head")
+
         async_url = POSTGRES_URL
         for prefix in ("postgresql://", "postgres://"):
             if async_url.startswith(prefix):
@@ -66,6 +73,12 @@ class PostgresProfileMigrationTests(unittest.TestCase):
                 ), {"slot": slot}).scalar_one(), 1)
 
     def test_archive_save_turn_separates_two_members_in_same_yandex_session(self):
+        with self.engine.begin() as conn:
+            conn.execute(sa.text("""
+                INSERT INTO family_members (slot, name, role, settings)
+                VALUES ('child', 'Ребёнок', 'child', '{}'::json)
+            """))
+        command.upgrade(self.config, "head")
         with self.engine.begin() as conn:
             vika_id = conn.execute(sa.text(
                 "SELECT id FROM family_members WHERE slot='child1'"
