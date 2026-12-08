@@ -96,7 +96,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_child_back_to_adult_needs_pin(self):
         say(self.pm, "взрослый режим"); say(self.pm, "1234")
-        say(self.pm, "детский режим")
+        say(self.pm, "детский режим Вики")
         self.assertEqual(self.pm.current("d1").role, "child")
         self.assertIn("PIN", say(self.pm, "взрослый режим"))
 
@@ -112,7 +112,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("не настроен", say(pm, "взрослый режим"))
 
     def test_devices_isolated(self):
-        say(self.pm, "детский режим", "a")
+        say(self.pm, "детский режим Вики", "a")
         self.assertEqual(self.pm.current("b").role, "guest")
 
     def test_exit(self):
