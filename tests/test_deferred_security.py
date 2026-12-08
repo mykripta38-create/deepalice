@@ -80,7 +80,7 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
             self.assertEqual(first, (FALLBACK_THINKING, False))
             await ai.started.wait()
             # Меняем профиль напрямую: имитируем путь, при котором обычная очистка pending не сработала.
-            profiles.handle(DEVICE, "детский режим", parse_intent("детский режим"))
+            profiles.handle(DEVICE, "детский режим Вики", parse_intent("детский режим Вики"))
             ai.release.set()
             pending = next(iter(o._pending.values()))
             await pending.task
@@ -155,7 +155,7 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
             await unlock_adult(o)
             request = asyncio.create_task(o.handle(body("личный вопрос")))
             await ai.started.wait()
-            profiles.handle(DEVICE, "детский режим", parse_intent("детский режим"))
+            profiles.handle(DEVICE, "детский режим Вики", parse_intent("детский режим Вики"))
             ai.release.set()
             result = await request
             self.assertEqual(result, (STALE_ANSWER, False))
@@ -177,7 +177,7 @@ class DeferredAnswerSecurityTests(unittest.TestCase):
             await repo.read_started.wait()
 
             # Переключение происходит, пока запрос ещё ожидает чтения приватной памяти.
-            profiles.handle(DEVICE, "детский режим", parse_intent("детский режим"))
+            profiles.handle(DEVICE, "детский режим Вики", parse_intent("детский режим Вики"))
             repo.release_read.set()
 
             result = await request

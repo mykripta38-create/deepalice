@@ -1,11 +1,25 @@
 """Доступ к PostgreSQL. Возвращает простые словари, а не ORM-объекты."""
 import asyncio
+import hashlib
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.database.models import Conversation, FamilyMember, Memory, Message
+
+
+def profile_archive_session_id(session_id: str, device_key: str, member_id: int | None) -> str:
+    """Стабильный внутренний ключ архива для конкретной сессии и профиля.
+
+    В Яндекс Диалогах session_id общий для всех, кто говорит с одной колонкой.
+    Поэтому нельзя использовать его как единственный ключ Conversation:
+    после переключения профиля сообщения иначе попадут в архив первого профиля.
+    Хеш фиксированной длины сохраняет ограничение колонки String(100), не раскрывая
+    исходные идентификаторы в ключе БД. Старые строки архива остаются нетронутыми.
+    """
+    identity = f"{device_key}\x00{session_id}\x00{member_id if member_id is not None else 'none'}"
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
 def _member_dict(m: FamilyMember) -> dict:
@@ -83,15 +97,20 @@ class Repository:
 
     # --- история ---
     async def save_turn(self, session_id: str, device_key: str, member_id: int | None, user_text: str, assistant_text: str) -> None:
+        archive_key = profile_archive_session_id(session_id, device_key, member_id)
         async with self._save_lock:
             async with self._sm() as s, s.begin():
-                conv = await s.scalar(select(Conversation).where(Conversation.session_id == session_id))
+                conv = await s.scalar(select(Conversation).where(Conversation.session_id == archive_key))
                 if conv is None:
-                    conv = Conversation(session_id=session_id, device_key=device_key, member_id=member_id)
+                    conv = Conversation(session_id=archive_key, device_key=device_key, member_id=member_id)
                     s.add(conv)
                     await s.flush()
                 else:
                     conv.last_at = datetime.now(timezone.utc)
+                    # Защитная проверка: одна и та же запись архива не может
+                    # незаметно сменить владельца профиля.
+                    if conv.member_id != member_id:
+                        raise RuntimeError("Archive conversation profile mismatch")
                 s.add(Message(conversation_id=conv.id, role="user", content=user_text))
                 s.add(Message(conversation_id=conv.id, role="assistant", content=assistant_text))
 

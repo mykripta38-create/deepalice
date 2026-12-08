@@ -9,8 +9,9 @@ from tests.fakes import FakeRepo, FakeStorage, make_settings
 
 ADULT = Member("adult1", "Взрослый 1", "adult", 1)
 ADULT2 = Member("adult2", "Взрослый 2", "adult", 2)
-CHILD = Member("child", "Ребёнок", "child", 3)
-GUEST = Member("guest", "Гость", "guest", 4)
+CHILD = Member("child1", "Ребёнок 1", "child", 3)
+CHILD2 = Member("child2", "Ребёнок 2", "child", 4)
+GUEST = Member("guest", "Гость", "guest", 5)
 
 
 def run(c):
@@ -38,6 +39,21 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("Гостю", run(s.execute(GUEST, Intent("remember", text="что-то"))))
         self.assertIn("взрослые", run(s.execute(CHILD, Intent("remember", scope="family", text="что-то"))))
         self.assertEqual(run(s.execute(CHILD, Intent("remember", text="люблю космос"))), "Запомнила.")
+
+    def test_children_personal_memory_is_isolated_and_family_memory_is_shared(self):
+        s = svc()
+        self.assertEqual(run(s.execute(CHILD, Intent("remember", text="люблю динозавров"))), "Запомнила.")
+        self.assertEqual(run(s.execute(CHILD2, Intent("remember", text="люблю космос"))), "Запомнила.")
+        self.assertEqual(run(s.execute(ADULT, Intent("remember", scope="family", text="летом едем на Байкал"))), "Запомнила.")
+
+        child1 = run(s.context_for(CHILD))
+        child2 = run(s.context_for(CHILD2))
+        self.assertIn("люблю динозавров", " ".join(child1))
+        self.assertNotIn("люблю космос", " ".join(child1))
+        self.assertIn("люблю космос", " ".join(child2))
+        self.assertNotIn("люблю динозавров", " ".join(child2))
+        self.assertIn("(семья) летом едем на Байкал", " ".join(child1))
+        self.assertIn("(семья) летом едем на Байкал", " ".join(child2))
 
     def test_secrets_not_saved(self):
         repo = FakeRepo(); s = svc(repo)
