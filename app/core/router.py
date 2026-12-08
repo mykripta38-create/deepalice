@@ -1,9 +1,19 @@
 """Разбор голосовых команд (без ИИ): режимы и память. Чистые функции."""
+import re
 from dataclasses import dataclass
 
 from app.core.text import norm
 
-FAMILY_PREFIXES = ("для семьи", "про семью", "в семье", "в семейную память", "семейное")
+FAMILY_PREFIXES = (
+    "для всей семьи",
+    "для нашей семьи",
+    "на всю семью",
+    "для семьи",
+    "про семью",
+    "в семье",
+    "в семейную память",
+    "семейное",
+)
 MEMORY_KINDS = {"remember", "list", "forget", "toggle"}
 _STATUS_FORMS = {
     ("какой", "режим"),
@@ -21,6 +31,12 @@ _STATUS_FORMS = {
     ("в", "каком", "режиме", "я", "сейчас"),
 }
 _STATUS_FILLERS = {"алиса", "скажи", "подскажи", "пожалуйста", "мне", "а"}
+# Разделители после «запомни» / семейного префикса (включая тире и кавычки).
+_LEAD_STRIP = " \t\r\n,.:;!?\u2014\u2013\u2212-«»\"'()[]"
+_REMEMBER_HEAD = re.compile(
+    r"^[\s«»\"']*запомни[\s«»\"']*",
+    flags=re.IGNORECASE,
+)
 
 
 @dataclass
@@ -59,11 +75,50 @@ def _child_slot(tokens: list[str]) -> str | None:
     return None
 
 
+def _strip_lead(text: str) -> str:
+    return text.lstrip(_LEAD_STRIP)
+
+
+def _parse_remember(raw: str, tokens: list[str]) -> Intent:
+    """Разбор «запомни»: устойчив к кавычкам, тире и регистру; текст факта без lower()."""
+    m = _REMEMBER_HEAD.match(raw)
+    if m:
+        rest = raw[m.end():]
+    else:
+        rest = " ".join(tokens[1:])
+    rest = _strip_lead(rest)
+    scope = "personal"
+    low = rest.lower().replace("ё", "е")
+    for prefix in FAMILY_PREFIXES:
+        if low.startswith(prefix):
+            scope = "family"
+            rest = _strip_lead(rest[len(prefix):])
+            low = rest.lower().replace("ё", "е")
+            break
+    if low.startswith("что "):
+        rest = rest[4:]
+    return Intent("remember", scope=scope, text=rest.strip(" ."))
+
+
 def parse_intent(raw: str) -> Intent | None:
     t = norm(raw)
     if not t:
         return None
     tokens = t.split()
+
+    # Память раньше режимов: «запомни … Саша … включить» не должно переключать профиль.
+    if tokens[0] == "запомни":
+        return _parse_remember(raw, tokens)
+    if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
+        return Intent("list", scope="family" if "семь" in t else "personal")
+    if tokens[0] == "забудь":
+        return Intent("forget", text=_strip_lead(" ".join(tokens[1:])).strip(" ."))
+    if t.startswith(("не запоминай", "запоминай")) and ("семейн" in t or "личн" in t):
+        return Intent(
+            "toggle",
+            scope="family" if "семейн" in t else "personal",
+            enabled=not t.startswith("не "),
+        )
 
     # --- режимы ---
     if _is_status_request(tokens):
@@ -80,6 +135,17 @@ def parse_intent(raw: str) -> Intent | None:
             for word in tokens
         )
         starts_profile_command = tokens[0] in ("режим", "детский")
+        # «включи мультики для Саши» — не переключение профиля.
+        # Нужны «режим»/«профиль», явное «на Имя» или короткая команда с одним именем.
+        profile_context = "режим" in t or "профиль" in t
+        name_forms = ("вика", "вики", "вику", "саша", "саши", "сашу", "сашей")
+        explicit_retarget = any(
+            i > 0 and tokens[i - 1] == "на" and tokens[i] in name_forms
+            for i in range(len(tokens))
+        )
+        short_name_switch = (
+            len(tokens) == 2 and tokens[0] in switch_words and tokens[1] in name_forms
+        )
 
         # Совместимость со старыми короткими голосовыми командами.
         if t == "я взрослый":
@@ -90,7 +156,9 @@ def parse_intent(raw: str) -> Intent | None:
         if "взросл" in t and ("режим" in t or has_switch_verb):
             return Intent("switch", target=_adult_slot(tokens))
         if has_child_marker or has_child_name:
-            if has_switch_verb or starts_profile_command or t in ("я ребенок", "я вика", "я саша"):
+            if starts_profile_command or t in ("я ребенок", "я вика", "я саша"):
+                return Intent("switch", target=_child_slot(tokens) or "child_unspecified")
+            if has_switch_verb and (profile_context or explicit_retarget or short_name_switch):
                 return Intent("switch", target=_child_slot(tokens) or "child_unspecified")
         if "режим" in t and "гост" in t:
             return Intent("switch", target="guest")
@@ -99,27 +167,4 @@ def parse_intent(raw: str) -> Intent | None:
         if t == "я саша":
             return Intent("switch", target="child2")
 
-    # --- память ---
-    if tokens[0] == "запомни":
-        rest = raw.strip()[len("запомни"):].lstrip(" ,:;-")
-        scope = "personal"
-        low = rest.lower()
-        for prefix in FAMILY_PREFIXES:
-            if low.startswith(prefix):
-                scope = "family"
-                rest = rest[len(prefix):].lstrip(" ,:;-")
-                break
-        if rest.lower().startswith("что "):
-            rest = rest[4:]
-        return Intent("remember", scope=scope, text=rest.strip(" ."))
-    if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
-        return Intent("list", scope="family" if "семь" in t else "personal")
-    if tokens[0] == "забудь":
-        return Intent("forget", text=raw.strip()[len("забудь"):].strip(" ,.:;-"))
-    if t.startswith(("не запоминай", "запоминай")) and ("семейн" in t or "личн" in t):
-        return Intent(
-            "toggle",
-            scope="family" if "семейн" in t else "personal",
-            enabled=not t.startswith("не "),
-        )
     return None
