@@ -6,7 +6,8 @@ from app.core.text import extract_digits, looks_secret
 
 class RouterTests(unittest.TestCase):
     def test_profile_switch(self):
-        self.assertEqual(parse_intent("Включи детский режим").target, "child1")
+        self.assertEqual(parse_intent("Включи детский режим").target, "child_unspecified")
+        self.assertEqual(parse_intent("я ребёнок").target, "child_unspecified")
         for phrase in (
             "включи детский режим второго ребёнка",
             "включи режим второго ребенка",
@@ -20,7 +21,8 @@ class RouterTests(unittest.TestCase):
             "включи режим первого ребенка",
             "включи режим Вики",
             "переключи на Вику",
-            "я ребёнок",
+            "включи детский режим первого ребёнка",
+            "я Вика",
         ):
             self.assertEqual(parse_intent(phrase).target, "child1", phrase)
         self.assertEqual(parse_intent("режим гостя").target, "guest")
