@@ -26,8 +26,8 @@ class MemoryTests(unittest.TestCase):
     def test_remember_and_dedupe(self):
         s = svc()
         r = Intent("remember", text="Миша любит динозавров")
-        self.assertEqual(run(s.execute(ADULT, r)), "Запомнила.")
-        self.assertEqual(run(s.execute(ADULT, Intent("remember", text="миша любит динозавров."))), "Запомнила." if False else "Я это уже помню.")
+        self.assertIn("Запомнила", run(s.execute(ADULT, r)))
+        self.assertEqual(run(s.execute(ADULT, Intent("remember", text="миша любит динозавров."))), "Я это уже помню.")
 
     def test_no_db(self):
         s = MemoryService(FakeStorage(None), make_settings())
@@ -38,13 +38,13 @@ class MemoryTests(unittest.TestCase):
         s = svc()
         self.assertIn("Гостю", run(s.execute(GUEST, Intent("remember", text="что-то"))))
         self.assertIn("взрослые", run(s.execute(CHILD, Intent("remember", scope="family", text="что-то"))))
-        self.assertEqual(run(s.execute(CHILD, Intent("remember", text="люблю космос"))), "Запомнила.")
+        self.assertIn("Запомнила", run(s.execute(CHILD, Intent("remember", text="люблю космос"))))
 
     def test_children_personal_memory_is_isolated_and_family_memory_is_shared(self):
         s = svc()
-        self.assertEqual(run(s.execute(CHILD, Intent("remember", text="люблю динозавров"))), "Запомнила.")
-        self.assertEqual(run(s.execute(CHILD2, Intent("remember", text="люблю космос"))), "Запомнила.")
-        self.assertEqual(run(s.execute(ADULT, Intent("remember", scope="family", text="летом едем на Байкал"))), "Запомнила.")
+        self.assertIn("Запомнила", run(s.execute(CHILD, Intent("remember", text="люблю динозавров"))))
+        self.assertIn("Запомнила", run(s.execute(CHILD2, Intent("remember", text="люблю космос"))))
+        self.assertIn("для всей семьи", run(s.execute(ADULT, Intent("remember", scope="family", text="летом едем на Байкал"))))
 
         child1 = run(s.context_for(CHILD))
         child2 = run(s.context_for(CHILD2))
@@ -54,6 +54,41 @@ class MemoryTests(unittest.TestCase):
         self.assertNotIn("люблю динозавров", " ".join(child2))
         self.assertIn("(семья) летом едем на Байкал", " ".join(child1))
         self.assertIn("(семья) летом едем на Байкал", " ".join(child2))
+
+    def test_family_phrase_child_denied_adult_shared(self):
+        from app.core.router import parse_intent
+
+        phrase = "Запомни для всей семьи: в воскресенье мы идём гулять"
+        intent = parse_intent(phrase)
+        self.assertEqual(intent.kind, "remember")
+        self.assertEqual(intent.scope, "family")
+        self.assertEqual(intent.text, "в воскресенье мы идём гулять")
+
+        repo = FakeRepo()
+        s = svc(repo)
+
+        child_reply = run(s.execute(CHILD, intent))
+        self.assertIn("взрослые", child_reply)
+        self.assertEqual(repo.mem, [], "ребёнок не должен создать personal вместо family")
+
+        adult_reply = run(s.execute(ADULT, intent))
+        self.assertIn("для всей семьи", adult_reply)
+        self.assertEqual(len(repo.mem), 1)
+        scope, member_id, text, _ = repo.mem[0]
+        self.assertEqual(scope, "family")
+        self.assertIsNone(member_id)
+        self.assertEqual(text, "в воскресенье мы идём гулять")
+
+        for member in (CHILD, CHILD2, ADULT, ADULT2):
+            ctx = " ".join(run(s.context_for(member)))
+            self.assertIn("(семья) в воскресенье мы идём гулять", ctx)
+
+        run(s.execute(CHILD, Intent("remember", text="синяя кепка")))
+        run(s.execute(CHILD2, Intent("remember", text="красные штаны")))
+        self.assertIn("синяя кепка", " ".join(run(s.context_for(CHILD))))
+        self.assertNotIn("синяя кепка", " ".join(run(s.context_for(CHILD2))))
+        self.assertIn("красные штаны", " ".join(run(s.context_for(CHILD2))))
+        self.assertNotIn("красные штаны", " ".join(run(s.context_for(CHILD))))
 
     def test_secrets_not_saved(self):
         repo = FakeRepo(); s = svc(repo)
@@ -65,7 +100,7 @@ class MemoryTests(unittest.TestCase):
         run(s.execute(ADULT, Intent("remember", text="секретный подарок маме")))
         run(s.execute(ADULT, Intent("remember", scope="family", text="в субботу бассейн")))
         child_ctx = run(s.context_for(CHILD))
-        self.assertEqual(child_ctx, ["(семья) в субботу бассейн"])  # личного взрослого нет
+        self.assertEqual(child_ctx, ["(семья) в субботу бассейн"])
         self.assertEqual(run(s.context_for(GUEST)), [])
         self.assertEqual(run(s.context_for(ADULT2)), ["(семья) в субботу бассейн"])
         self.assertIn("секретный подарок маме", run(s.context_for(ADULT))[0])
@@ -85,7 +120,7 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("выключено", run(s.execute(ADULT, Intent("toggle", scope="family", enabled=False))))
         self.assertIn("выключено", run(s.execute(ADULT, Intent("remember", scope="family", text="что-то"))))
         run(s.execute(ADULT, Intent("toggle", scope="family", enabled=True)))
-        self.assertEqual(run(s.execute(ADULT, Intent("remember", scope="family", text="что-то"))), "Запомнила.")
+        self.assertIn("для всей семьи", run(s.execute(ADULT, Intent("remember", scope="family", text="что-то"))))
         self.assertIn("только взрослые", run(s.execute(CHILD, Intent("toggle", scope="family", enabled=False))))
 
     def test_slow_db_on_command(self):
@@ -97,9 +132,9 @@ class MemoryTests(unittest.TestCase):
             repo = FakeRepo(); repo.mem.append(("personal", 1, "любит чай", "любит чай"))
             repo.delay = 0.4
             s = MemoryService(FakeStorage(repo), make_settings(context_timeout=0.05))
-            first = await s.context_for(ADULT)   # БД спит: без памяти
+            first = await s.context_for(ADULT)
             await asyncio.sleep(1.0)
-            second = await s.context_for(ADULT)  # кэш прогрет
+            second = await s.context_for(ADULT)
             return first, second
 
         first, second = run(scenario())
