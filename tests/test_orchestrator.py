@@ -117,23 +117,23 @@ class OrchestratorTests(unittest.TestCase):
             await o.handle(make_body("один два три четыре"))
             saved1 = await o.handle(make_body("запомни что мы дарим маме сертификат"))
             saved2 = await o.handle(make_body("запомни для семьи что в субботу бассейн"))
-            await o.handle(make_body("что подарим маме"))          # взрослый видит личное
+            await o.handle(make_body("что подарим маме"))
             o.memory._cache.clear()
             await o.handle(make_body("включи детский режим Вики"))
-            await o.handle(make_body("что у нас в субботу"))       # ребёнок видит семейное
+            await o.handle(make_body("что у нас в субботу"))
             return saved1[0], saved2[0]
 
         s1, s2 = run(scenario())
-        self.assertEqual((s1, s2), ("Запомнила.", "Запомнила."))
+        self.assertEqual(s1, "Запомнила в личную память.")
+        self.assertEqual(s2, "Запомнила для всей семьи.")
         adult_sys = ai.sent[0][0]["content"]
         child_sys = ai.sent[1][0]["content"]
         self.assertIn("сертификат", adult_sys)
-        self.assertNotIn("сертификат", child_sys)      # личное взрослого ребёнку недоступно
+        self.assertNotIn("сертификат", child_sys)
         self.assertIn("(семья) в субботу бассейн", child_sys)
         self.assertIn("ребёнок школьного возраста", child_sys)
-        self.assertEqual(len(ai.sent[1]), 2)           # история взрослого не перетекла
+        self.assertEqual(len(ai.sent[1]), 2)
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
-
 
     def test_switch_during_memory_read_blocks_private_context_from_ai(self):
         async def scenario():
@@ -202,7 +202,6 @@ class OrchestratorTests(unittest.TestCase):
         o = make_orch(ai)
 
         async def scenario():
-            from app.core.router import parse_intent
             o.profiles.handle("u1", "включи режим Вики", parse_intent("включи режим Вики"))
             await o.handle(make_body("вопрос Вики"))
             o.profiles.handle("u1", "включи режим Саши", parse_intent("включи режим Саши"))

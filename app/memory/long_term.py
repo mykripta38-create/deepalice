@@ -119,10 +119,40 @@ class MemoryService:
             return "Запоминание этой категории выключено."
         added = await repo.add_memory(scope, owner, text, norm(text))
         self._cache.clear()
-        return "Запомнила." if added else "Я это уже помню."
+        if added:
+            return "Запомнила для всей семьи." if scope == "family" else "Запомнила в личную память."
+        return "Я это уже помню."
 
     async def _list(self, repo, member: Member, intent: Intent) -> str:
         scope = intent.scope
+        if scope == "all":
+            can_personal = can(member.role, "memory.personal.read") and member.id is not None
+            can_family = can(member.role, "memory.family.read")
+            if not can_personal and not can_family:
+                return "В гостевом режиме память недоступна."
+
+            personal = (
+                await repo.list_memories("personal", member.id, 6)
+                if can_personal else []
+            )
+            family = (
+                await repo.list_memories("family", None, 6)
+                if can_family else []
+            )
+            if not personal and not family:
+                return "Пока ничего не помню."
+
+            sections = []
+            if personal:
+                shown = personal[:5]
+                tail = " и другие записи" if len(personal) > 5 else ""
+                sections.append("о тебе: " + "; ".join(t.rstrip(".") for t in shown) + tail)
+            if family:
+                shown = family[:5]
+                tail = " и другие записи" if len(family) > 5 else ""
+                sections.append("о семье: " + "; ".join(t.rstrip(".") for t in shown) + tail)
+            return "Я помню: " + ". ".join(sections) + "."
+
         if not can(member.role, f"memory.{scope}.read"):
             return "В этом режиме личной памяти нет."
         owner = member.id if scope == "personal" else None
