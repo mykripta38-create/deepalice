@@ -26,6 +26,13 @@ def _adult_slot(tokens: list[str]) -> str:
     return "adult1"
 
 
+def _child_slot(tokens: list[str]) -> str:
+    """Без уточнения сохраняем совместимость: детский режим = профиль ребёнка 1."""
+    if any(t in ("2", "два", "второй", "вторая", "второго", "вторую", "вторым") for t in tokens):
+        return "child2"
+    return "child1"
+
+
 def parse_intent(raw: str) -> Intent | None:
     t = norm(raw)
     if not t:
@@ -42,7 +49,7 @@ def parse_intent(raw: str) -> Intent | None:
             if "взросл" in t:
                 return Intent("switch", target=_adult_slot(tokens))
             if "детск" in t or "ребен" in t:
-                return Intent("switch", target="child")
+                return Intent("switch", target=_child_slot(tokens))
             if "гост" in t:
                 return Intent("switch", target="guest")
 
