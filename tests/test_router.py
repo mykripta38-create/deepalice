@@ -7,14 +7,41 @@ from app.core.text import extract_digits, looks_secret
 class RouterTests(unittest.TestCase):
     def test_profile_switch(self):
         self.assertEqual(parse_intent("Включи детский режим").target, "child1")
-        self.assertEqual(parse_intent("включи детский режим второго ребёнка").target, "child2")
-        self.assertEqual(parse_intent("режим ребёнка 2").target, "child2")
+        for phrase in (
+            "включи детский режим второго ребёнка",
+            "включи режим второго ребенка",
+            "включи режим второго",
+            "режим ребёнка 2",
+            "включи режим Саши",
+            "переключи на Сашу",
+        ):
+            self.assertEqual(parse_intent(phrase).target, "child2", phrase)
+        for phrase in (
+            "включи детский режим первого ребёнка",
+            "включи режим первого ребенка",
+            "включи режим Вики",
+            "переключи на Вику",
+            "я ребёнок",
+        ):
+            self.assertEqual(parse_intent(phrase).target, "child1", phrase)
         self.assertEqual(parse_intent("режим гостя").target, "guest")
         self.assertEqual(parse_intent("взрослый режим").target, "adult1")
         self.assertEqual(parse_intent("включи взрослый режим два").target, "adult2")
-        self.assertEqual(parse_intent("я ребёнок").target, "child1")
         self.assertEqual(parse_intent("выключи взрослый режим").kind, "exit")
-        self.assertEqual(parse_intent("какой сейчас режим?").kind, "status")
+
+    def test_status_voice_variants(self):
+        for phrase in (
+            "какой режим",
+            "Алиса, какой режим?",
+            "скажи, какой сейчас режим",
+            "подскажи какой профиль сейчас",
+            "какой режим включен сейчас",
+            "в каком режиме я сейчас",
+        ):
+            intent = parse_intent(phrase)
+            self.assertIsNotNone(intent, phrase)
+            self.assertEqual(intent.kind, "status", phrase)
+        self.assertIsNone(parse_intent("какой режим лучше для стирки"))
 
     def test_long_sentences_not_switch(self):
         self.assertIsNone(parse_intent("в каком режиме лучше стирать детское бельё в машинке"))
