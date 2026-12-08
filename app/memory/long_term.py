@@ -119,7 +119,9 @@ class MemoryService:
             return "Запоминание этой категории выключено."
         added = await repo.add_memory(scope, owner, text, norm(text))
         self._cache.clear()
-        return "Запомнила." if added else "Я это уже помню."
+        if added:
+            return "Запомнила для всей семьи." if scope == "family" else "Запомнила в личную память."
+        return "Я это уже помню."
 
     async def _list(self, repo, member: Member, intent: Intent) -> str:
         scope = intent.scope
