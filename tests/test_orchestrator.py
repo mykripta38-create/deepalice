@@ -183,7 +183,7 @@ class OrchestratorTests(unittest.TestCase):
             ai = BlockingAI()
             repo = FakeRepo()
             o = make_orch(ai, repo, reply_budget=0.05)
-            o.profiles.handle("d1", "включи режим Вики", parse_intent("включи режим Вики"))
+            o.profiles.handle("u1", "включи режим Вики", parse_intent("включи режим Вики"))
             first = await o.handle(make_body("вопрос Вики"))
             await started.wait()
             o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
