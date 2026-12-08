@@ -117,6 +117,8 @@ class ProfileManager:
         return None
 
     def _switch(self, st: ProfileState, slot: str, now: float) -> str:
+        if slot == "child_unspecified":
+            return "Уточните, пожалуйста: включить профиль Вики или Саши?"
         member = self.members.get(slot)
         if member is None:
             return "Такого режима нет."
