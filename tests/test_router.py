@@ -47,13 +47,52 @@ class RouterTests(unittest.TestCase):
 
     def test_long_sentences_not_switch(self):
         self.assertIsNone(parse_intent("в каком режиме лучше стирать детское бельё в машинке"))
+        self.assertIsNone(parse_intent("Включи мультики для Саши"))
+        self.assertEqual(parse_intent("Включи режим Саши").target, "child2")
+        self.assertEqual(parse_intent("переключи на Сашу").target, "child2")
+        # Сохраняем короткие явные команды переключения, не принимая бытовые просьбы.
+        self.assertEqual(parse_intent("Включи Сашу").target, "child2")
+        self.assertEqual(parse_intent("Включи Вику").target, "child1")
+        self.assertEqual(parse_intent("Переключи Сашу").target, "child2")
 
     def test_remember(self):
         i = parse_intent("Запомни, что Миша любит динозавров")
         self.assertEqual((i.kind, i.scope, i.text), ("remember", "personal", "Миша любит динозавров"))
-        i = parse_intent("запомни для семьи что в субботу бассейн")
-        self.assertEqual((i.scope, i.text), ("family", "в субботу бассейн"))
+        i = parse_intent("Запомни: я люблю чай")
+        self.assertEqual((i.kind, i.scope, i.text), ("remember", "personal", "я люблю чай"))
         self.assertEqual(parse_intent("запомни").text, "")
+
+        family_cases = (
+            ("запомни для семьи что в субботу бассейн", "в субботу бассейн"),
+            ("Запомни для всей семьи: в воскресенье мы идём гулять", "в воскресенье мы идём гулять"),
+            ("запомни для нашей семьи ужин в семь", "ужин в семь"),
+            ("запомни на всю семью завтра гости", "завтра гости"),
+            ("запомни про семью: ужин в 7", "ужин в 7"),
+            ("запомни в семье каникулы в июне", "каникулы в июне"),
+            ("запомни в семейную память поездка к бабушке", "поездка к бабушке"),
+            ("запомни семейное правило: обувь в прихожей", "правило: обувь в прихожей"),
+        )
+        for phrase, expected_text in family_cases:
+            intent = parse_intent(phrase)
+            self.assertIsNotNone(intent, phrase)
+            self.assertEqual(intent.kind, "remember", phrase)
+            self.assertEqual(intent.scope, "family", phrase)
+            self.assertEqual(intent.text, expected_text, phrase)
+
+        personal = parse_intent("Запомни: у семьи Ивановых синяя машина")
+        self.assertEqual(personal.scope, "personal")
+        self.assertEqual(personal.text, "у семьи Ивановых синяя машина")
+
+        i = parse_intent("Запомни для всей семьи: Саша хочет включить мультики")
+        self.assertEqual((i.kind, i.scope, i.text), ("remember", "family", "Саша хочет включить мультики"))
+        i = parse_intent("Запомни: Вика попросила включить мультики")
+        self.assertEqual((i.kind, i.scope, i.text), ("remember", "personal", "Вика попросила включить мультики"))
+        i = parse_intent("Запомни для всей семьи — гулять в воскресенье")
+        self.assertEqual((i.scope, i.text), ("family", "гулять в воскресенье"))
+        i = parse_intent("Запомни для всей семьи")
+        self.assertEqual((i.scope, i.text), ("family", ""))
+        i = parse_intent("«Запомни» для всей семьи: прогулка")
+        self.assertEqual((i.scope, i.text), ("family", "прогулка"))
 
     def test_list_forget_toggle(self):
         self.assertEqual(parse_intent("что ты помнишь о семье").scope, "family")
