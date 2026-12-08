@@ -1,4 +1,4 @@
-"""Активный профиль устройства, переключение режимов и PIN.
+"Активный профиль устройства, переключение режимов и PIN.
 
 Яндекс не гарантирует определение говорящего по голосу, поэтому режим
 переключается вручную, а взрослые режимы защищены PIN. Состояние хранится
@@ -48,7 +48,6 @@ class ProfileManager:
             for r in rows
         }
         if loaded:
-            # Не оставляем в памяти процесса устаревшие слоты из DEFAULT_MEMBERS.
             self.members = loaded
 
     def _default_slot(self) -> str:
@@ -90,7 +89,6 @@ class ProfileManager:
 
     # --- команды ---
     def handle(self, device_key: str, raw: str, intent: Intent | None) -> str | None:
-        """Возвращает ответ, если реплика относится к режимам или PIN, иначе None."""
         st = self._state(device_key)
         now = self._clock()
 
@@ -101,16 +99,19 @@ class ProfileManager:
             digits = extract_digits(raw)
             if digits:
                 return self._check_pin(st, digits, now)
-            st.awaiting = None  # не PIN: обычная реплика или другая команда
+            st.awaiting = None
 
         if intent is None:
             return None
         if intent.kind == "status":
-            return f"Сейчас включён режим: {self.current(device_key).name}."
+            member = self.current(device_key)
+            role_label = "взрослый" if member.role == "adult" else "детский" if member.role == "child" else "гостевой"
+            return f"Сейчас активен профиль: {member.name}. Режим: {role_label}."
         if intent.kind == "exit":
             st.slot, st.adult_until, st.awaiting = self._default_slot(), 0.0, None
             st.epoch += 1
-            return f"Вышла из взрослого режима. Сейчас: {self.members[st.slot].name}."
+            member = self.members[st.slot]
+            return f"Вышли из взрослого режима. Сейчас активен профиль: {member.name}."
         if intent.kind == "switch":
             return self._switch(st, intent.target, now)
         return None
@@ -122,10 +123,9 @@ class ProfileManager:
         if member.role != "adult":
             st.slot, st.adult_until, st.awaiting = slot, 0.0, None
             st.epoch += 1
-            return (
-                f"Включаю детский режим. Профиль: {member.name}."
-                if member.role == "child" else "Включаю режим гостя."
-            )
+            if member.role == "child":
+                return f"Включаю детский режим. Сейчас активен профиль: {member.name}."
+            return "Включаю режим гостя."
         if not self.settings.adult_pin:
             return "Взрослый режим не настроен. Задайте PIN в настройках сервера."
         if st.locked_until > now:
@@ -142,7 +142,7 @@ class ProfileManager:
             st.slot, st.fails = slot, 0
             st.adult_until = now + self.settings.adult_unlock_minutes * 60
             st.epoch += 1
-            return f"Готово. Режим: {self.members[slot].name}."
+            return f"Готово. Активен профиль: {self.members[slot].name}."
         st.fails += 1
         if st.fails >= MAX_FAILS:
             st.fails, st.locked_until = 0, now + LOCK_SECONDS
