@@ -48,13 +48,15 @@ def _adult_slot(tokens: list[str]) -> str:
     return "adult1"
 
 
-def _child_slot(tokens: list[str]) -> str:
-    """Без уточнения выбирается Вика; явное имя/номер выбирает соответствующего ребёнка."""
+def _child_slot(tokens: list[str]) -> str | None:
+    """Возвращает профиль только при явном имени или номере ребёнка."""
     if any(t in ("саша", "саши", "сашу", "сашей") for t in tokens):
         return "child2"
     if any(t in ("2", "два", "второй", "вторая", "второго", "вторую", "вторым") for t in tokens):
         return "child2"
-    return "child1"
+    if any(t in ("вика", "вики", "вику", "первый", "первая", "первого", "первую", "первым", "1", "один", "одна") for t in tokens):
+        return "child1"
+    return None
 
 
 def parse_intent(raw: str) -> Intent | None:
@@ -89,7 +91,7 @@ def parse_intent(raw: str) -> Intent | None:
             return Intent("switch", target=_adult_slot(tokens))
         if has_child_marker or has_child_name:
             if has_switch_verb or starts_profile_command or t in ("я ребенок", "я вика", "я саша"):
-                return Intent("switch", target=_child_slot(tokens))
+                return Intent("switch", target=_child_slot(tokens) or "child_unspecified")
         if "режим" in t and "гост" in t:
             return Intent("switch", target="guest")
         if t in ("я ребенок", "я вика"):
