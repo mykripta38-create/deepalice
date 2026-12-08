@@ -78,7 +78,7 @@ class TwoChildProfileMigrationTests(unittest.TestCase):
             ).mappings().one()
 
             self.assertEqual(child1["id"], 3)
-            self.assertEqual(child1["name"], "Ребёнок 1")
+            self.assertEqual(child1["name"], "Вика")
             self.assertEqual(child1["settings"]["memory_disabled"], ["family"])
             self.assertEqual(child2["role"], "child")
             self.assertEqual(personal["member_id"], 3)
@@ -92,7 +92,7 @@ class TwoChildProfileMigrationTests(unittest.TestCase):
         with self.engine.begin() as conn:
             conn.execute(self.members.insert(), [
                 {"id": 3, "slot": "child", "name": "Старый ребёнок", "role": "child", "settings": {"memory_disabled": ["family"]}},
-                {"id": 7, "slot": "child1", "name": "Ребёнок 1", "role": "child", "settings": {"memory_disabled": ["personal"]}},
+                {"id": 7, "slot": "child1", "name": "Вика", "role": "child", "settings": {"memory_disabled": ["personal"]}},
             ])
             conn.execute(self.memories.insert(), [
                 {"id": 10, "member_id": 3, "scope": "personal", "text": "факт из старого профиля"},
