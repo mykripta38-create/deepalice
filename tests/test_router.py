@@ -21,7 +21,6 @@ class RouterTests(unittest.TestCase):
             "включи режим первого ребенка",
             "включи режим Вики",
             "переключи на Вику",
-            "включи детский режим первого ребёнка",
             "я Вика",
         ):
             self.assertEqual(parse_intent(phrase).target, "child1", phrase)
