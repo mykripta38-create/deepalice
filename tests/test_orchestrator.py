@@ -203,9 +203,9 @@ class OrchestratorTests(unittest.TestCase):
 
         async def scenario():
             from app.core.router import parse_intent
-            o.profiles.handle("d1", "включи режим Вики", parse_intent("включи режим Вики"))
+            o.profiles.handle("u1", "включи режим Вики", parse_intent("включи режим Вики"))
             await o.handle(make_body("вопрос Вики"))
-            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
+            o.profiles.handle("u1", "включи режим Саши", parse_intent("включи режим Саши"))
             await o.handle(make_body("вопрос Саши"))
 
         run(scenario())
