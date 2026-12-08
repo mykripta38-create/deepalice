@@ -18,10 +18,22 @@ class ProfileTests(unittest.TestCase):
     def test_default_is_guest(self):
         self.assertEqual(self.pm.current("d1").role, "guest")
 
-    def test_child_mode_without_pin(self):
+    def test_ambiguous_child_mode_asks_which_child(self):
         reply = say(self.pm, "включи детский режим")
+        self.assertIn("Вика или Саша", reply)
+        self.assertEqual(self.pm.current("d1").slot, "guest")
+
+    def test_explicit_child_mode_without_pin(self):
+        reply = say(self.pm, "включи детский режим Вики")
         self.assertIn("Вика", reply)
         self.assertEqual(self.pm.current("d1").slot, "child1")
+
+    def test_profile_state_resets_to_safe_default_after_restart(self):
+        say(self.pm, "включи режим Саши")
+        self.assertEqual(self.pm.current("d1").slot, "child2")
+        restarted = ProfileManager(make_settings(), clock=lambda: self.t[0])
+        restarted.set_members(MEMBER_ROWS)
+        self.assertEqual(restarted.current("d1").slot, "guest")
 
     def test_two_children_have_independent_profiles(self):
         reply = say(self.pm, "включи детский режим второго ребёнка")
