@@ -73,11 +73,15 @@ def parse_intent(raw: str) -> Intent | None:
         switch_words = {"включи", "включить", "переключи", "переключить", "выбери", "активируй"}
         has_switch_verb = any(word in tokens for word in switch_words)
         has_child_name = any(word in tokens for word in ("вика", "вики", "вику", "саша", "саши", "сашу", "сашей"))
-        has_child_marker = "детск" in t or "ребен" in t
+        has_child_marker = any(
+            word.startswith("ребен") or word in ("детский", "детского", "детскому", "детским", "детском")
+            for word in tokens
+        )
+        starts_profile_command = tokens[0] in ("режим", "детский")
         if "взросл" in t and ("режим" in t or has_switch_verb):
             return Intent("switch", target=_adult_slot(tokens))
         if has_child_marker or has_child_name:
-            if "режим" in t or has_switch_verb or t in ("я ребенок", "я вика", "я саша"):
+            if has_switch_verb or starts_profile_command or t in ("я ребенок", "я вика", "я саша"):
                 return Intent("switch", target=_child_slot(tokens))
         if "режим" in t and "гост" in t:
             return Intent("switch", target="guest")
