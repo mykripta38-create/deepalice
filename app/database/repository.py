@@ -18,7 +18,7 @@ def profile_archive_session_id(session_id: str, device_key: str, member_id: int 
     Хеш фиксированной длины сохраняет ограничение колонки String(100), не раскрывая
     исходные идентификаторы в ключе БД. Старые строки архива остаются нетронутыми.
     """
-    identity = f"{device_key}\\0{session_id}\\0{member_id if member_id is not None else 'none'}"
+    identity = f"{device_key}\x00{session_id}\x00{member_id if member_id is not None else 'none'}"
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
