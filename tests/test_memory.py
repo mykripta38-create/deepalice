@@ -115,6 +115,73 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("что именно", run(s.execute(ADULT, Intent("forget", text="а"))))
         self.assertIn("нет", run(s.execute(GUEST, Intent("list"))))
 
+    def test_list_scopes_respect_profile_acl_for_all_roles(self):
+        repo = FakeRepo()
+        repo.mem.extend([
+            ("personal", 1, "личная запись взрослого", "личная запись взрослого"),
+            ("personal", 3, "синяя кепка Вики", "синяя кепка вики"),
+            ("personal", 4, "красные штаны Саши", "красные штаны саши"),
+            ("family", None, "15 января музей", "15 января музей"),
+        ])
+        s = svc(repo)
+
+        # «Обо мне» возвращает только личные записи текущего профиля.
+        for member, own, private in (
+            (ADULT, "личная запись взрослого", ("синяя кепка Вики", "красные штаны Саши")),
+            (CHILD, "синяя кепка Вики", ("личная запись взрослого", "красные штаны Саши")),
+            (CHILD2, "красные штаны Саши", ("личная запись взрослого", "синяя кепка Вики")),
+        ):
+            reply = run(s.execute(member, Intent("list", scope="personal")))
+            self.assertIn(own, reply)
+            for hidden in private:
+                self.assertNotIn(hidden, reply)
+
+        # «О семье» возвращает только общие записи, не личные.
+        for member in (ADULT, CHILD, CHILD2):
+            reply = run(s.execute(member, Intent("list", scope="family")))
+            self.assertIn("15 января музей", reply)
+            self.assertNotIn("личная запись взрослого", reply)
+            self.assertNotIn("синяя кепка Вики", reply)
+            self.assertNotIn("красные штаны Саши", reply)
+
+        # Общий запрос объединяет только разрешённые текущему профилю категории.
+        expected = (
+            (ADULT, ("личная запись взрослого", "15 января музей"), ("синяя кепка Вики", "красные штаны Саши")),
+            (CHILD, ("синяя кепка Вики", "15 января музей"), ("личная запись взрослого", "красные штаны Саши")),
+            (CHILD2, ("красные штаны Саши", "15 января музей"), ("личная запись взрослого", "синяя кепка Вики")),
+        )
+        for member, visible, hidden in expected:
+            reply = run(s.execute(member, Intent("list", scope="all")))
+            for fact in visible:
+                self.assertIn(fact, reply)
+            for fact in hidden:
+                self.assertNotIn(fact, reply)
+
+        # Гость не видит ни одну категорию, включая общий список.
+        for scope in ("personal", "family", "all"):
+            reply = run(s.execute(GUEST, Intent("list", scope=scope)))
+            self.assertNotIn("15 января музей", reply)
+            self.assertNotIn("личная запись взрослого", reply)
+            self.assertNotIn("синяя кепка Вики", reply)
+            self.assertNotIn("красные штаны Саши", reply)
+        self.assertIn("недоступна", run(s.execute(GUEST, Intent("list", scope="all"))))
+
+    def test_list_all_when_only_family_or_no_memory(self):
+        repo = FakeRepo()
+        repo.mem.append(("family", None, "семейная прогулка", "семейная прогулка"))
+        s = svc(repo)
+        adult_reply = run(s.execute(ADULT, Intent("list", scope="all")))
+        child_reply = run(s.execute(CHILD, Intent("list", scope="all")))
+        self.assertIn("семейная прогулка", adult_reply)
+        self.assertIn("семейная прогулка", child_reply)
+        self.assertNotIn("о тебе:", adult_reply)
+        self.assertEqual(run(s.execute(ADULT2, Intent("list", scope="all"))), "Я помню: о семье: семейная прогулка.")
+        self.assertEqual(run(s.execute(CHILD2, Intent("list", scope="all"))), "Я помню: о семье: семейная прогулка.")
+
+        empty = svc(FakeRepo())
+        self.assertEqual(run(empty.execute(ADULT, Intent("list", scope="all"))), "Пока ничего не помню.")
+        self.assertEqual(run(empty.execute(CHILD, Intent("list", scope="all"))), "Пока ничего не помню.")
+
     def test_toggle_category(self):
         s = svc()
         self.assertIn("выключено", run(s.execute(ADULT, Intent("toggle", scope="family", enabled=False))))
