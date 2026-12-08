@@ -13,6 +13,23 @@ down_revision = "0001"
 branch_labels = None
 depends_on = None
 
+members = sa.table(
+    "family_members",
+    sa.column("id", sa.Integer),
+    sa.column("slot", sa.String),
+    sa.column("name", sa.String),
+    sa.column("role", sa.String),
+    sa.column("settings", sa.JSON),
+)
+memories = sa.table(
+    "memories",
+    sa.column("member_id", sa.Integer),
+)
+conversations = sa.table(
+    "conversations",
+    sa.column("member_id", sa.Integer),
+)
+
 
 def _settings(value):
     if isinstance(value, str):
@@ -26,11 +43,9 @@ def _settings(value):
 def _merge_member(source_slot: str, target_slot: str, target_name: str) -> None:
     bind = op.get_bind()
     rows = bind.execute(
-        sa.text(
-            "SELECT id, slot, settings FROM family_members "
-            "WHERE slot IN (:source, :target)"
-        ),
-        {"source": source_slot, "target": target_slot},
+        sa.select(members.c.id, members.c.slot, members.c.settings).where(
+            members.c.slot.in_((source_slot, target_slot))
+        )
     ).mappings().all()
     by_slot = {row["slot"]: row for row in rows}
     source = by_slot.get(source_slot)
@@ -41,50 +56,51 @@ def _merge_member(source_slot: str, target_slot: str, target_name: str) -> None:
 
     if target is None:
         bind.execute(
-            sa.text(
-                "UPDATE family_members SET slot=:target, name=:name WHERE id=:id"
-            ),
-            {"target": target_slot, "name": target_name, "id": source["id"]},
+            sa.update(members)
+            .where(members.c.id == source["id"])
+            .values(slot=target_slot, name=target_name)
         )
         return
 
     # Defensive collision handling: preserve both profiles' memory/history rows.
-    merged = _settings(source["settings"])
+    source_settings = _settings(source["settings"])
     target_settings = _settings(target["settings"])
+    merged = dict(source_settings)
     merged.update(target_settings)
-    disabled = set(_settings(source["settings"]).get("memory_disabled", []))
+    disabled = set(source_settings.get("memory_disabled", []))
     disabled.update(target_settings.get("memory_disabled", []))
     if disabled:
         merged["memory_disabled"] = sorted(disabled)
 
     bind.execute(
-        sa.text(
-            "UPDATE family_members SET settings=CAST(:settings AS JSON) WHERE id=:id"
-        ),
-        {"settings": json.dumps(merged), "id": target["id"]},
+        sa.update(members)
+        .where(members.c.id == target["id"])
+        .values(settings=merged)
     )
     bind.execute(
-        sa.text("UPDATE memories SET member_id=:target WHERE member_id=:source"),
-        {"target": target["id"], "source": source["id"]},
+        sa.update(memories)
+        .where(memories.c.member_id == source["id"])
+        .values(member_id=target["id"])
     )
     bind.execute(
-        sa.text("UPDATE conversations SET member_id=:target WHERE member_id=:source"),
-        {"target": target["id"], "source": source["id"]},
+        sa.update(conversations)
+        .where(conversations.c.member_id == source["id"])
+        .values(member_id=target["id"])
     )
-    bind.execute(
-        sa.text("DELETE FROM family_members WHERE id=:id"),
-        {"id": source["id"]},
-    )
+    bind.execute(sa.delete(members).where(members.c.id == source["id"]))
 
 
 def _ensure_child2() -> None:
-    op.get_bind().execute(
-        sa.text(
-            "INSERT INTO family_members (slot, name, role, settings) "
-            "SELECT 'child2', 'Ребёнок 2', 'child', CAST('{}' AS JSON) "
-            "WHERE NOT EXISTS (SELECT 1 FROM family_members WHERE slot='child2')"
+    bind = op.get_bind()
+    exists = bind.execute(
+        sa.select(members.c.id).where(members.c.slot == "child2")
+    ).first()
+    if exists is None:
+        bind.execute(
+            sa.insert(members).values(
+                slot="child2", name="Ребёнок 2", role="child", settings={}
+            )
         )
-    )
 
 
 def upgrade() -> None:
