@@ -186,7 +186,7 @@ class OrchestratorTests(unittest.TestCase):
             o.profiles.handle("u1", "включи режим Вики", parse_intent("включи режим Вики"))
             first = await o.handle(make_body("вопрос Вики"))
             await started.wait()
-            o.profiles.handle("d1", "включи режим Саши", parse_intent("включи режим Саши"))
+            o.profiles.handle("u1", "включи режим Саши", parse_intent("включи режим Саши"))
             release.set()
             await asyncio.sleep(0.02)
             return o, repo, first
