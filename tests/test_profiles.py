@@ -20,7 +20,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_ambiguous_child_mode_asks_which_child(self):
         reply = say(self.pm, "включи детский режим")
-        self.assertIn("Вика или Саша", reply)
+        self.assertIn("Вики или Саши", reply)
         self.assertEqual(self.pm.current("d1").slot, "guest")
 
     def test_explicit_child_mode_without_pin(self):
