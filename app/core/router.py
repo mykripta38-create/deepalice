@@ -43,7 +43,7 @@ _REMEMBER_HEAD = re.compile(
 class Intent:
     kind: str  # switch, exit, status, remember, list, forget, toggle
     target: str = ""  # для switch: slot
-    scope: str = "personal"  # personal / family
+    scope: str = "personal"  # personal / family / all
     text: str = ""
     enabled: bool = True
 
@@ -110,7 +110,13 @@ def parse_intent(raw: str) -> Intent | None:
     if tokens[0] == "запомни":
         return _parse_remember(raw, tokens)
     if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
-        return Intent("list", scope="family" if "семь" in t else "personal")
+        if "семь" in t:
+            scope = "family"
+        elif "обо мне" in t or "про меня" in t:
+            scope = "personal"
+        else:
+            scope = "all"
+        return Intent("list", scope=scope)
     if tokens[0] == "забудь":
         return Intent("forget", text=_strip_lead(" ".join(tokens[1:])).strip(" ."))
     if t.startswith(("не запоминай", "запоминай")) and ("семейн" in t or "личн" in t):
