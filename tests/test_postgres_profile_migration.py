@@ -85,9 +85,9 @@ class PostgresProfileMigrationTests(unittest.TestCase):
             repo = Repository(async_sessionmaker(async_engine, expire_on_commit=False))
             await repo.save_turn("same-yandex-session", "station-1", vika_id, "вопрос Вики", "ответ Вики")
             await repo.save_turn("same-yandex-session", "station-1", sasha_id, "вопрос Саши", "ответ Саши")
-            async with async_engine.connect() as conn:
-                conversations = (await conn.execute(sa.select(Conversation))).scalars().all()
-                messages = (await conn.execute(sa.select(Message).order_by(Message.id))).scalars().all()
+            async with async_sessionmaker(async_engine)() as session:
+                conversations = (await session.scalars(sa.select(Conversation))).all()
+                messages = (await session.scalars(sa.select(Message).order_by(Message.id))).all()
                 return conversations, messages
 
         try:
