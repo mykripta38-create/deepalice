@@ -21,14 +21,8 @@ members = sa.table(
     sa.column("role", sa.String),
     sa.column("settings", sa.JSON),
 )
-memories = sa.table(
-    "memories",
-    sa.column("member_id", sa.Integer),
-)
-conversations = sa.table(
-    "conversations",
-    sa.column("member_id", sa.Integer),
-)
+memories = sa.table("memories", sa.column("member_id", sa.Integer))
+conversations = sa.table("conversations", sa.column("member_id", sa.Integer))
 
 
 def _settings(value):
@@ -48,64 +42,48 @@ def _merge_member(source_slot: str, target_slot: str, target_name: str) -> None:
         )
     ).mappings().all()
     by_slot = {row["slot"]: row for row in rows}
-    source = by_slot.get(source_slot)
-    target = by_slot.get(target_slot)
-
+    source, target = by_slot.get(source_slot), by_slot.get(target_slot)
     if source is None:
+        # Also correct the display name on an already migrated slot.
+        if target is not None:
+            bind.execute(sa.update(members).where(members.c.id == target["id"]).values(name=target_name))
         return
-
     if target is None:
         bind.execute(
-            sa.update(members)
-            .where(members.c.id == source["id"])
+            sa.update(members).where(members.c.id == source["id"])
             .values(slot=target_slot, name=target_name)
         )
         return
 
     # Defensive collision handling: preserve both profiles' memory/history rows.
-    source_settings = _settings(source["settings"])
-    target_settings = _settings(target["settings"])
+    source_settings, target_settings = _settings(source["settings"]), _settings(target["settings"])
     merged = dict(source_settings)
     merged.update(target_settings)
     disabled = set(source_settings.get("memory_disabled", []))
     disabled.update(target_settings.get("memory_disabled", []))
     if disabled:
         merged["memory_disabled"] = sorted(disabled)
-
     bind.execute(
-        sa.update(members)
-        .where(members.c.id == target["id"])
-        .values(settings=merged)
+        sa.update(members).where(members.c.id == target["id"])
+        .values(name=target_name, settings=merged)
     )
-    bind.execute(
-        sa.update(memories)
-        .where(memories.c.member_id == source["id"])
-        .values(member_id=target["id"])
-    )
-    bind.execute(
-        sa.update(conversations)
-        .where(conversations.c.member_id == source["id"])
-        .values(member_id=target["id"])
-    )
+    bind.execute(sa.update(memories).where(memories.c.member_id == source["id"]).values(member_id=target["id"]))
+    bind.execute(sa.update(conversations).where(conversations.c.member_id == source["id"]).values(member_id=target["id"]))
     bind.execute(sa.delete(members).where(members.c.id == source["id"]))
 
 
 def _ensure_child2() -> None:
     bind = op.get_bind()
-    exists = bind.execute(
-        sa.select(members.c.id).where(members.c.slot == "child2")
-    ).first()
+    exists = bind.execute(sa.select(members.c.id).where(members.c.slot == "child2")).first()
     if exists is None:
-        bind.execute(
-            sa.insert(members).values(
-                slot="child2", name="Ребёнок 2", role="child", settings={}
-            )
-        )
+        bind.execute(sa.insert(members).values(slot="child2", name="Саша", role="child", settings={}))
+    else:
+        bind.execute(sa.update(members).where(members.c.slot == "child2").values(name="Саша"))
 
 
 def upgrade() -> None:
     # Keep the old child's ID so existing personal-memory foreign keys stay valid.
-    _merge_member("child", "child1", "Ребёнок 1")
+    _merge_member("child", "child1", "Вика")
     _ensure_child2()
 
 
