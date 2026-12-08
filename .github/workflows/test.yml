@@ -2,7 +2,8 @@ name: Python tests
 on:
   push:
     branches:
-      - fix/deferred-answer-auth-verified
+      - main
+      - "feature/**"
   pull_request:
     branches:
       - main
