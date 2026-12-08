@@ -25,8 +25,8 @@ MODE_PROMPTS: dict[str, str] = {
 DEFAULT_MEMBERS = [
     ("adult1", "Взрослый 1", "adult"),
     ("adult2", "Взрослый 2", "adult"),
-    ("child1", "Ребёнок 1", "child"),
-    ("child2", "Ребёнок 2", "child"),
+    ("child1", "Вика", "child"),
+    ("child2", "Саша", "child"),
     ("guest", "Гость", "guest"),
 ]
 
