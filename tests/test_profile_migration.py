@@ -20,6 +20,11 @@ SPEC.loader.exec_module(MIGRATION)
 class TwoChildProfileMigrationTests(unittest.TestCase):
     def setUp(self):
         self.engine = sa.create_engine("sqlite://")
+        @sa.event.listens_for(self.engine, "connect")
+        def _enable_foreign_keys(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
         metadata = sa.MetaData()
         self.members = sa.Table(
             "family_members", metadata,
@@ -32,14 +37,14 @@ class TwoChildProfileMigrationTests(unittest.TestCase):
         self.memories = sa.Table(
             "memories", metadata,
             sa.Column("id", sa.Integer, primary_key=True),
-            sa.Column("member_id", sa.Integer),
+            sa.Column("member_id", sa.Integer, sa.ForeignKey("family_members.id", ondelete="CASCADE")),
             sa.Column("scope", sa.String(10), nullable=False),
             sa.Column("text", sa.String(500), nullable=False),
         )
         self.conversations = sa.Table(
             "conversations", metadata,
             sa.Column("id", sa.Integer, primary_key=True),
-            sa.Column("member_id", sa.Integer),
+            sa.Column("member_id", sa.Integer, sa.ForeignKey("family_members.id", ondelete="SET NULL")),
         )
         metadata.create_all(self.engine)
 
@@ -111,6 +116,52 @@ class TwoChildProfileMigrationTests(unittest.TestCase):
             self.assertEqual(set(child1["settings"]["memory_disabled"]), {"family", "personal"})
             self.assertEqual(facts, [(7,), (7,)])
             self.assertEqual(conn.execute(sa.select(sa.func.count()).select_from(self.members)).scalar_one(), 2)
+
+
+    def test_downgrade_keeps_second_child_and_all_foreign_key_rows(self):
+        with self.engine.begin() as conn:
+            conn.execute(self.members.insert(), [
+                {"id": 3, "slot": "child1", "name": "Вика", "role": "child", "settings": {}},
+                {"id": 4, "slot": "child2", "name": "Саша", "role": "child", "settings": {}},
+            ])
+            conn.execute(self.memories.insert(), [
+                {"id": 30, "member_id": 3, "scope": "personal", "text": "факт Вики"},
+                {"id": 40, "member_id": 4, "scope": "personal", "text": "факт Саши"},
+            ])
+            conn.execute(self.conversations.insert(), [
+                {"id": 50, "member_id": 3},
+                {"id": 60, "member_id": 4},
+            ])
+
+            with patch.object(MIGRATION.op, "get_bind", return_value=conn):
+                MIGRATION.downgrade()
+
+            legacy = conn.execute(
+                sa.select(self.members).where(self.members.c.slot == "child")
+            ).mappings().one()
+            child2 = conn.execute(
+                sa.select(self.members).where(self.members.c.slot == "child2")
+            ).mappings().one()
+            self.assertEqual(legacy["id"], 3)
+            self.assertEqual(legacy["name"], "Ребёнок")
+            self.assertEqual(child2["id"], 4)
+            self.assertEqual(
+                conn.execute(sa.select(self.memories.c.member_id).order_by(self.memories.c.id)).all(),
+                [(3,), (4,)],
+            )
+            self.assertEqual(
+                conn.execute(sa.select(self.conversations.c.member_id).order_by(self.conversations.c.id)).all(),
+                [(3,), (4,)],
+            )
+
+            with patch.object(MIGRATION.op, "get_bind", return_value=conn):
+                MIGRATION.upgrade()
+            self.assertIsNotNone(conn.execute(
+                sa.select(self.members.c.id).where(self.members.c.slot == "child1")
+            ).first())
+            self.assertIsNotNone(conn.execute(
+                sa.select(self.members.c.id).where(self.members.c.slot == "child2")
+            ).first())
 
 
 if __name__ == "__main__":
