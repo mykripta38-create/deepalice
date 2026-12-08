@@ -96,7 +96,12 @@ class RouterTests(unittest.TestCase):
 
     def test_list_forget_toggle(self):
         self.assertEqual(parse_intent("что ты помнишь о семье").scope, "family")
-        self.assertEqual(parse_intent("что ты помнишь").scope, "personal")
+        self.assertEqual(parse_intent("Что ты помнишь о нашей семье?").scope, "family")
+        self.assertEqual(parse_intent("Что ты помнишь обо мне?").scope, "personal")
+        self.assertEqual(parse_intent("Что ты знаешь про меня?").scope, "personal")
+        self.assertEqual(parse_intent("что ты помнишь").scope, "all")
+        self.assertEqual(parse_intent("«Что ты помнишь?»").scope, "all")
+        self.assertEqual(parse_intent("Алиса, что ты помнишь?").scope, "all")
         self.assertEqual(parse_intent("забудь про динозавров").text, "про динозавров")
         i = parse_intent("не запоминай семейное")
         self.assertEqual((i.kind, i.scope, i.enabled), ("toggle", "family", False))
