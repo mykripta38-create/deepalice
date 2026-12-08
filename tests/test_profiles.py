@@ -20,7 +20,15 @@ class ProfileTests(unittest.TestCase):
 
     def test_child_mode_without_pin(self):
         self.assertIn("детский", say(self.pm, "включи детский режим"))
-        self.assertEqual(self.pm.current("d1").role, "child")
+        self.assertEqual(self.pm.current("d1").slot, "child1")
+
+    def test_two_children_have_independent_profiles(self):
+        self.assertIn("Ребёнок 2", say(self.pm, "включи детский режим второго ребёнка"))
+        self.assertEqual(self.pm.current("d1").slot, "child2")
+        self.assertEqual(self.pm.current("d1").id, 4)
+        say(self.pm, "включи детский режим первого ребёнка")
+        self.assertEqual(self.pm.current("d1").slot, "child1")
+        self.assertEqual(self.pm.current("d1").id, 3)
 
     def test_adult_requires_pin(self):
         self.assertIn("PIN", say(self.pm, "взрослый режим"))
