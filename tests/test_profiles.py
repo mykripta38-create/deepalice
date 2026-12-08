@@ -23,7 +23,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.pm.current("d1").slot, "child1")
 
     def test_two_children_have_independent_profiles(self):
-        self.assertIn("Ребёнок 2", say(self.pm, "включи детский режим второго ребёнка"))
+        self.assertIn("Саша", say(self.pm, "включи детский режим второго ребёнка"))
         self.assertEqual(self.pm.current("d1").slot, "child2")
         self.assertEqual(self.pm.current("d1").id, 4)
         say(self.pm, "включи детский режим первого ребёнка")
