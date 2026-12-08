@@ -78,6 +78,13 @@ def parse_intent(raw: str) -> Intent | None:
             for word in tokens
         )
         starts_profile_command = tokens[0] in ("режим", "детский")
+
+        # Совместимость со старыми короткими голосовыми командами.
+        if t == "я взрослый":
+            return Intent("switch", target="adult1")
+        if t == "я гость":
+            return Intent("switch", target="guest")
+
         if "взросл" in t and ("режим" in t or has_switch_verb):
             return Intent("switch", target=_adult_slot(tokens))
         if has_child_marker or has_child_name:
