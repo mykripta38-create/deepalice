@@ -24,7 +24,9 @@ class RouterTests(unittest.TestCase):
         ):
             self.assertEqual(parse_intent(phrase).target, "child1", phrase)
         self.assertEqual(parse_intent("режим гостя").target, "guest")
+        self.assertEqual(parse_intent("я гость").target, "guest")
         self.assertEqual(parse_intent("взрослый режим").target, "adult1")
+        self.assertEqual(parse_intent("я взрослый").target, "adult1")
         self.assertEqual(parse_intent("включи взрослый режим два").target, "adult2")
         self.assertEqual(parse_intent("выключи взрослый режим").kind, "exit")
 
