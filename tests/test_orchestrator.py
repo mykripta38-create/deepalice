@@ -117,15 +117,21 @@ class OrchestratorTests(unittest.TestCase):
             await o.handle(make_body("один два три четыре"))
             saved1 = await o.handle(make_body("запомни что мы дарим маме сертификат"))
             saved2 = await o.handle(make_body("запомни для семьи что в субботу бассейн"))
+            saved3 = await o.handle(make_body("запомни и для всей семьи: в понедельник лезем на стол"))
+            saved4 = await o.handle(make_body("запомни для семейной памяти: в четверг гараж"))
+            saved5 = await o.handle(make_body("запиши в память для всей семьи: в воскресенье прогулка"))
             await o.handle(make_body("что подарим маме"))
             o.memory._cache.clear()
             await o.handle(make_body("включи детский режим Вики"))
             await o.handle(make_body("что у нас в субботу"))
-            return saved1[0], saved2[0]
+            return saved1[0], saved2[0], saved3[0], saved4[0], saved5[0]
 
-        s1, s2 = run(scenario())
+        s1, s2, s3, s4, s5 = run(scenario())
         self.assertEqual(s1, "Запомнила в личную память.")
         self.assertEqual(s2, "Запомнила для всей семьи.")
+        self.assertEqual(s3, "Запомнила для всей семьи.")
+        self.assertEqual(s4, "Запомнила для всей семьи.")
+        self.assertEqual(s5, "Запомнила для всей семьи.")
         adult_sys = ai.sent[0][0]["content"]
         child_sys = ai.sent[1][0]["content"]
         self.assertIn("сертификат", adult_sys)
@@ -134,6 +140,51 @@ class OrchestratorTests(unittest.TestCase):
         self.assertIn("ребёнок школьного возраста", child_sys)
         self.assertEqual(len(ai.sent[1]), 2)
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
+
+
+
+    def test_memory_database_error_never_claims_success_or_calls_ai(self):
+        class FailingRepo(FakeRepo):
+            async def add_memory(self, scope, member_id, text, norm_):
+                raise RuntimeError("database unavailable")
+
+        ai = FakeAI("я сохранила")
+        o = make_orch(ai, FailingRepo())
+        # Изолируем проверку ошибки БД от отдельного сценария авторизации по PIN.
+        state = o.profiles._state("u1")
+        state.slot = "adult1"
+        state.adult_until = o.profiles._clock() + 1800
+
+        reply = run(o.handle(make_body("запомни для всей семьи: поездка в музей")))
+        self.assertEqual(reply[0], "Не получилось обратиться к памяти. Попробуйте ещё раз.")
+        self.assertNotIn("Запомнила", reply[0])
+        self.assertEqual(ai.calls, [])
+
+    def test_children_cannot_write_family_memory_but_can_write_personal(self):
+        for slot, name in (("child1", "Вика"), ("child2", "Саша")):
+            repo = FakeRepo()
+            ai = FakeAI("я это сохраню для всей семьи")
+            o = make_orch(ai, repo)
+            phrase = f"включи режим {name}"
+            o.profiles.handle("u1", phrase, parse_intent(phrase))
+
+            family_reply = run(o.handle(make_body(
+                "запомни для всей семьи: секретный план"
+            )))
+            self.assertEqual(family_reply[0], "Семейную память меняют только взрослые.")
+            self.assertEqual(repo.mem, [])
+            self.assertEqual(ai.calls, [])
+
+            personal_reply = run(o.handle(make_body(
+                "запомни: моя любимая книга"
+            )))
+            self.assertEqual(personal_reply[0], "Запомнила в личную память.")
+            self.assertEqual(
+                repo.mem,
+                [("personal", 3 if slot == "child1" else 4,
+                  "моя любимая книга", "моя любимая книга")],
+            )
+            self.assertEqual(ai.calls, [])
 
     def test_switch_during_memory_read_blocks_private_context_from_ai(self):
         async def scenario():

@@ -6,6 +6,8 @@ from app.core.text import norm
 
 FAMILY_PREFIXES = (
     "для всей семьи",
+    "и для всей семьи",
+    "для семейной памяти",
     "для нашей семьи",
     "на всю семью",
     "для семьи",
@@ -34,7 +36,7 @@ _STATUS_FILLERS = {"алиса", "скажи", "подскажи", "пожалу
 # Разделители после «запомни» / семейного префикса (включая тире и кавычки).
 _LEAD_STRIP = " \t\r\n,.:;!?\u2014\u2013\u2212-«»\"'()[]"
 _REMEMBER_HEAD = re.compile(
-    r"^[\s«»\"']*запомни[\s«»\"']*",
+    r"^[\s«»\"']*(?:(?:алиса|пожалуйста)\s*[,!:.—-]*\s*)*(?:запомни|запиши|сохрани|добавь(?:\s+в\s+память)?)(?![а-яё])[\s«»\"']*",
     flags=re.IGNORECASE,
 )
 
@@ -89,6 +91,11 @@ def _parse_remember(raw: str, tokens: list[str]) -> Intent:
     rest = _strip_lead(rest)
     scope = "personal"
     low = rest.lower().replace("ё", "е")
+    # Естественный порядок слов: «запиши в память для всей семьи».
+    # Общий указатель «в память» не должен скрывать следующий семейный префикс.
+    if low.startswith("в память"):
+        rest = _strip_lead(rest[len("в память"):])
+        low = rest.lower().replace("ё", "е")
     for prefix in FAMILY_PREFIXES:
         if low.startswith(prefix):
             scope = "family"
@@ -107,7 +114,7 @@ def parse_intent(raw: str) -> Intent | None:
     tokens = t.split()
 
     # Память раньше режимов: «запомни … Саша … включить» не должно переключать профиль.
-    if tokens[0] == "запомни":
+    if _REMEMBER_HEAD.match(raw):
         return _parse_remember(raw, tokens)
     if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
         if "семь" in t:
