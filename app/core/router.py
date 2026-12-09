@@ -121,7 +121,7 @@ def parse_intent(raw: str) -> Intent | None:
         # Другие глаголы неоднозначны («добавь соль», «сохрани фото»).
         # Считаем их командами памяти только при явном упоминании памяти/семьи.
         remainder = " ".join(tokens[1:])
-        if re.search(r"\\b(?:памят\\w*|семь\\w*)\\b", remainder):
+        if re.search(r"\b(?:памят\w*|семь\w*)\b", remainder):
             return _parse_remember(raw, tokens)
     if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
         if "семь" in t:
