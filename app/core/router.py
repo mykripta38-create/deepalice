@@ -115,8 +115,14 @@ def parse_intent(raw: str) -> Intent | None:
 
     # Все поддерживаемые глаголы сохранения обрабатываются локально, без ИИ.
     # Это исключает ложное подтверждение от модели вместо реальной записи в БД.
-    if tokens[0] in _REMEMBER_VERBS:
+    if tokens[0] == "запомни":
         return _parse_remember(raw, tokens)
+    if tokens[0] in _REMEMBER_VERBS - {"запомни"}:
+        # Другие глаголы неоднозначны («добавь соль», «сохрани фото»).
+        # Считаем их командами памяти только при явном упоминании памяти/семьи.
+        remainder = " ".join(tokens[1:])
+        if re.search(r"\\b(?:памят\\w*|семь\\w*)\\b", remainder):
+            return _parse_remember(raw, tokens)
     if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
         if "семь" in t:
             scope = "family"
