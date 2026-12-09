@@ -139,6 +139,33 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(ai.sent[1]), 2)
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
 
+
+    def test_children_cannot_write_family_memory_but_can_write_personal(self):
+        for slot, name in (("child1", "Вика"), ("child2", "Саша")):
+            repo = FakeRepo()
+            ai = FakeAI("я это сохраню для всей семьи")
+            o = make_orch(ai, repo)
+            phrase = f"включи режим {name}"
+            o.profiles.handle("u1", phrase, parse_intent(phrase))
+
+            family_reply = run(o.handle(make_body(
+                "запомни для всей семьи: секретный план"
+            )))
+            self.assertEqual(family_reply[0], "Семейную память меняют только взрослые.")
+            self.assertEqual(repo.mem, [])
+            self.assertEqual(ai.calls, [])
+
+            personal_reply = run(o.handle(make_body(
+                "запомни: моя любимая книга"
+            )))
+            self.assertEqual(personal_reply[0], "Запомнила в личную память.")
+            self.assertEqual(
+                repo.mem,
+                [("personal", 3 if slot == "child1" else 4,
+                  "моя любимая книга", "моя любимая книга")],
+            )
+            self.assertEqual(ai.calls, [])
+
     def test_switch_during_memory_read_blocks_private_context_from_ai(self):
         async def scenario():
             ai = FakeAI("не должно быть вызвано")
