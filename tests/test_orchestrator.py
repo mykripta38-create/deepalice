@@ -148,6 +148,9 @@ class OrchestratorTests(unittest.TestCase):
 
         ai = FakeAI("я сохранила")
         o = make_orch(ai, FailingRepo())
+        # Memory writes are unavailable to guests; authenticate as an adult first.
+        run(o.handle(make_body("включи взрослый режим")))
+        run(o.handle(make_body("один два три четыре")))
         reply = run(o.handle(make_body("запомни для всей семьи: поездка в музей")))
         self.assertEqual(reply[0], "Не получилось обратиться к памяти. Попробуйте ещё раз.")
         self.assertNotIn("Запомнила", reply[0])
