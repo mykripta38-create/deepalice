@@ -223,6 +223,19 @@ class MemoryTests(unittest.TestCase):
         run(s.execute(member, Intent("toggle", scope="family", enabled=False)))
         self.assertEqual(run(s.context_for(member)), [])
 
+    def test_toggle_invalidates_in_flight_context_read(self):
+        async def scenario():
+            repo = FakeRepo(delay=0.05)
+            repo.mem.append(("family", None, "семейный факт", "семейный факт"))
+            s = svc(repo)
+            member = Member("adult1", "Взрослый 1", "adult", 1, {})
+            first_read = asyncio.create_task(s.context_for(member))
+            await asyncio.sleep(0.01)
+            await s.execute(member, Intent("toggle", scope="family", enabled=False))
+            return await first_read
+
+        self.assertEqual(run(scenario()), [])
+
     def test_forget_fuzzy_requires_profile_bound_confirmation(self):
         repo = FakeRepo()
         repo.mem.extend([
