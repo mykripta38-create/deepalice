@@ -70,7 +70,7 @@ class FakeRepo:
 
     async def find_memories(self, scope, member_id, needle, limit=30):
         rows = [
-            {"id": i + 1, "text": m[2], "text_norm": m[3]}
+            {"id": id(m), "text": m[2], "text_norm": m[3]}
             for i, m in enumerate(self.mem)
             if m[0] == scope and m[1] == member_id and needle in m[3]
         ]
@@ -81,7 +81,7 @@ class FakeRepo:
         wanted = set(memory_ids)
         self.mem = [
             m for i, m in enumerate(self.mem)
-            if not (m[0] == scope and m[1] == member_id and i + 1 in wanted)
+            if not (m[0] == scope and m[1] == member_id and id(m) in wanted)
         ]
         return before - len(self.mem)
 
