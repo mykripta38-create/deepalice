@@ -115,6 +115,8 @@ class RouterTests(unittest.TestCase):
     def test_plain_question(self):
         self.assertIsNone(parse_intent("сколько будет дважды два"))
         self.assertIsNone(parse_intent("запомнить ли это"))
+        self.assertIsNone(parse_intent("запомнить это позже"))
+        self.assertIsNone(parse_intent("запиши́ть"))
 
     def test_digits_and_secrets(self):
         self.assertEqual(extract_digits("один два 3 четыре"), "1234")
