@@ -148,15 +148,12 @@ class OrchestratorTests(unittest.TestCase):
 
         ai = FakeAI("я сохранила")
         o = make_orch(ai, FailingRepo())
-        async def scenario():
-            switch_reply = await o.handle(make_body("включи взрослый режим"))
-            pin_reply = await o.handle(make_body("один два три четыре"))
-            reply = await o.handle(make_body("запомни для всей семьи: поездка в музей"))
-            return switch_reply, pin_reply, reply
+        # Изолируем проверку ошибки БД от отдельного сценария авторизации по PIN.
+        state = o.profiles._state("u1")
+        state.slot = "adult1"
+        state.adult_until = o.profiles._clock() + 1800
 
-        switch_reply, pin_reply, reply = run(scenario())
-        self.assertEqual(switch_reply[0], "Назовите PIN-код.")
-        self.assertIn("Готово. Активен профиль:", pin_reply[0])
+        reply = run(o.handle(make_body("запомни для всей семьи: поездка в музей")))
         self.assertEqual(reply[0], "Не получилось обратиться к памяти. Попробуйте ещё раз.")
         self.assertNotIn("Запомнила", reply[0])
         self.assertEqual(ai.calls, [])
