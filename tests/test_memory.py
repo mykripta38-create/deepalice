@@ -190,6 +190,69 @@ class MemoryTests(unittest.TestCase):
         self.assertIn("для всей семьи", run(s.execute(ADULT, Intent("remember", scope="family", text="что-то"))))
         self.assertIn("только взрослые", run(s.execute(CHILD, Intent("toggle", scope="family", enabled=False))))
 
+
+    def test_context_keeps_family_quota_when_personal_memory_is_large(self):
+        repo = FakeRepo()
+        for i in range(12):
+            repo.mem.append(("personal", 1, f"личный факт {i}", f"личный факт {i}"))
+        for i in range(10):
+            repo.mem.append(("family", None, f"семейный факт {i}", f"семейный факт {i}"))
+        got = run(svc(repo).context_for(ADULT))
+        self.assertEqual(sum(not x.startswith("(семья) ") for x in got), 8)
+        self.assertEqual(sum(x.startswith("(семья) ") for x in got), 7)
+        self.assertEqual(len(got), 15)
+
+    def test_disabled_memory_is_not_in_model_context(self):
+        repo = FakeRepo()
+        repo.mem.extend([
+            ("personal", 1, "личный факт", "личный факт"),
+            ("family", None, "семейный факт", "семейный факт"),
+        ])
+        member = Member("adult1", "Взрослый 1", "adult", 1, {"memory_disabled": ["personal", "family"]})
+        self.assertEqual(run(svc(repo).context_for(member)), [])
+
+    def test_toggle_updates_current_member_context_immediately(self):
+        repo = FakeRepo()
+        repo.mem.append(("family", None, "семейный факт", "семейный факт"))
+        s = svc(repo)
+        member = Member("adult1", "Взрослый 1", "adult", 1, {})
+        self.assertIn("семейный факт", " ".join(run(s.context_for(member))))
+        run(s.execute(member, Intent("toggle", scope="family", enabled=False)))
+        self.assertEqual(run(s.context_for(member)), [])
+
+    def test_forget_fuzzy_requires_profile_bound_confirmation(self):
+        repo = FakeRepo()
+        repo.mem.extend([
+            ("personal", 1, "любит зелёный чай", "любит зеленый чай"),
+            ("family", None, "покупаем зелёный чай", "покупаем зеленый чай"),
+        ])
+        s = svc(repo)
+        context = ("device", "session", "adult1", 4)
+        prompt = run(s.execute(ADULT, Intent("forget", text="чай"), confirmation_context=context))
+        self.assertIn("Скажите «да»", prompt)
+        self.assertEqual(len(repo.mem), 2)
+        self.assertIn("Забыла записей: 2", run(s.confirm_pending(ADULT, "да", context)))
+        self.assertEqual(repo.mem, [])
+
+    def test_forget_confirmation_cannot_cross_profile_or_expire(self):
+        now = [0.0]
+        repo = FakeRepo()
+        repo.mem.append(("personal", 1, "любит чай", "любит чай"))
+        s = MemoryService(FakeStorage(repo), make_settings(), clock=lambda: now[0])
+        context = ("device", "session", "adult1", 2)
+        run(s.execute(ADULT, Intent("forget", text="чай"), confirmation_context=context))
+        self.assertIsNone(run(s.confirm_pending(ADULT, "да", ("device", "session", "adult2", 2))))
+        now[0] = 61
+        self.assertIn("истекло", run(s.confirm_pending(ADULT, "да", context)))
+        self.assertEqual(len(repo.mem), 1)
+
+    def test_pin_secret_variants_and_spoken_digits_are_rejected(self):
+        s = svc()
+        for value in ("мой пин 1234", "пин один два три четыре", "мой PIN 1 2 3 4"):
+            reply = run(s.execute(ADULT, Intent("remember", text=value)))
+            self.assertIn("не запоминаю", reply)
+        self.assertIn("Запомнила", run(s.execute(ADULT, Intent("remember", text="встреча 12 мая"))))
+
     def test_slow_db_on_command(self):
         s = svc(FakeRepo(delay=0.3), op_timeout=0.05)
         self.assertEqual(run(s.execute(ADULT, Intent("remember", text="факт"))), M_SLOW)
