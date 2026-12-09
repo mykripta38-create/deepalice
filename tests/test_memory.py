@@ -110,9 +110,12 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(run(s.execute(ADULT, Intent("list"))), "Пока ничего не помню.")
         run(s.execute(ADULT, Intent("remember", text="любит чай")))
         self.assertIn("любит чай", run(s.execute(ADULT, Intent("list"))))
-        self.assertIn("1", run(s.execute(ADULT, Intent("forget", text="чай"))))
-        self.assertIn("Ничего", run(s.execute(ADULT, Intent("forget", text="чай"))))
-        self.assertIn("что именно", run(s.execute(ADULT, Intent("forget", text="а"))))
+        context = ("device", "session", "adult1", 1)
+        prompt = run(s.execute(ADULT, Intent("forget", text="чай"), confirmation_context=context))
+        self.assertIn("Скажите «да»", prompt)
+        self.assertIn("Забыла записей: 1", run(s.confirm_pending(ADULT, "да", context)))
+        self.assertIn("Ничего", run(s.execute(ADULT, Intent("forget", text="чай"), confirmation_context=context)))
+        self.assertIn("что именно", run(s.execute(ADULT, Intent("forget", text="а"), confirmation_context=context)))
         self.assertIn("нет", run(s.execute(GUEST, Intent("list"))))
 
     def test_list_scopes_respect_profile_acl_for_all_roles(self):
