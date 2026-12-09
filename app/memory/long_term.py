@@ -55,6 +55,7 @@ class MemoryService:
         if repo is None or not (can(member.role, "memory.personal.read") or can(member.role, "memory.family.read")):
             return []
         key = member.slot
+        generation = self._cache_epoch.get(key, 0)
         hit = self._cache.get(key)
         if hit and self._clock() - hit[0] < CACHE_TTL:
             logger.debug("memory_context_cache_hit slot=%s", member.slot)
@@ -67,11 +68,18 @@ class MemoryService:
             self._loading[key] = task
             task.add_done_callback(lambda t, k=key: self._loaded(k, t))
         try:
-            return await asyncio.wait_for(asyncio.shield(task), self.settings.context_timeout)
+            result = await asyncio.wait_for(asyncio.shield(task), self.settings.context_timeout)
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
+            return result
         except asyncio.TimeoutError:
             logger.warning("memory_context_timeout slot=%s cached_fallback=%s", member.slot, bool(hit))
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
             return hit[1] if hit else []  # БД просыпается: отвечаем без памяти, кэш прогреется
         except Exception:
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
             return hit[1] if hit else []
 
     def _loaded(self, key: str, task: asyncio.Future) -> None:
