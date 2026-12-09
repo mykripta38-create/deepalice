@@ -117,15 +117,19 @@ class OrchestratorTests(unittest.TestCase):
             await o.handle(make_body("один два три четыре"))
             saved1 = await o.handle(make_body("запомни что мы дарим маме сертификат"))
             saved2 = await o.handle(make_body("запомни для семьи что в субботу бассейн"))
+            saved3 = await o.handle(make_body("запомни и для всей семьи: в понедельник лезем на стол"))
+            saved4 = await o.handle(make_body("запомни для семейной памяти: в четверг гараж"))
             await o.handle(make_body("что подарим маме"))
             o.memory._cache.clear()
             await o.handle(make_body("включи детский режим Вики"))
             await o.handle(make_body("что у нас в субботу"))
-            return saved1[0], saved2[0]
+            return saved1[0], saved2[0], saved3[0], saved4[0]
 
-        s1, s2 = run(scenario())
+        s1, s2, s3, s4 = run(scenario())
         self.assertEqual(s1, "Запомнила в личную память.")
         self.assertEqual(s2, "Запомнила для всей семьи.")
+        self.assertEqual(s3, "Запомнила для всей семьи.")
+        self.assertEqual(s4, "Запомнила для всей семьи.")
         adult_sys = ai.sent[0][0]["content"]
         child_sys = ai.sent[1][0]["content"]
         self.assertIn("сертификат", adult_sys)
