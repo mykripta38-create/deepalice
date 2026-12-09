@@ -91,6 +91,11 @@ def _parse_remember(raw: str, tokens: list[str]) -> Intent:
     rest = _strip_lead(rest)
     scope = "personal"
     low = rest.lower().replace("ё", "е")
+    # Естественный порядок слов: «запиши в память для всей семьи».
+    # Общий указатель «в память» не должен скрывать следующий семейный префикс.
+    if low.startswith("в память"):
+        rest = _strip_lead(rest[len("в память"):])
+        low = rest.lower().replace("ё", "е")
     for prefix in FAMILY_PREFIXES:
         if low.startswith(prefix):
             scope = "family"
