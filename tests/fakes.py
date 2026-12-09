@@ -68,6 +68,23 @@ class FakeRepo:
         self.mem = keep
         return n
 
+    async def find_memories(self, scope, member_id, needle, limit=30):
+        rows = [
+            {"id": i + 1, "text": m[2], "text_norm": m[3]}
+            for i, m in enumerate(self.mem)
+            if m[0] == scope and m[1] == member_id and needle in m[3]
+        ]
+        return rows[:limit]
+
+    async def delete_memory_ids(self, scope, member_id, memory_ids):
+        before = len(self.mem)
+        wanted = set(memory_ids)
+        self.mem = [
+            m for i, m in enumerate(self.mem)
+            if not (m[0] == scope and m[1] == member_id and i + 1 in wanted)
+        ]
+        return before - len(self.mem)
+
     async def save_turn(self, session_id, device_key, member_id, user_text, assistant_text):
         self.turns.append((session_id, member_id, user_text, assistant_text))
 
