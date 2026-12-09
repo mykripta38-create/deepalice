@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
 
 from app.core.router import Intent
 from app.core.settings import Settings
@@ -17,6 +18,12 @@ logger = logging.getLogger(__name__)
 OP_TIMEOUT = 2.0
 CACHE_TTL = 120.0
 MAX_TEXT = 300
+FORGET_CONFIRM_TTL = 60.0
+
+@dataclass
+class PendingForget:
+    created: float
+    records: list[tuple[str, int | None, int, str]]
 
 M_NOT_READY = "Память ещё запускается. Попробуйте через минуту."
 M_SLOW = "База данных просыпается. Повторите команду через несколько секунд."
@@ -32,6 +39,15 @@ class MemoryService:
         self.storage, self.settings, self._clock, self.op_timeout = storage, settings, clock, op_timeout
         self._cache: dict[str, tuple[float, list[str]]] = {}
         self._loading: dict[str, asyncio.Future] = {}
+        self._cache_epoch: dict[str, int] = {}
+        self._pending_forget: dict[tuple, PendingForget] = {}
+
+    def _invalidate_cache(self, slot: str | None = None) -> None:
+        keys = {slot} if slot is not None else set(self._cache) | set(self._loading)
+        for key in keys:
+            self._cache.pop(key, None)
+            self._cache_epoch[key] = self._cache_epoch.get(key, 0) + 1
+            self._loading.pop(key, None)
 
     # --- контекст для модели (критический путь: короткий таймаут) ---
     async def context_for(self, member: Member) -> list[str]:
@@ -39,35 +55,56 @@ class MemoryService:
         if repo is None or not (can(member.role, "memory.personal.read") or can(member.role, "memory.family.read")):
             return []
         key = member.slot
+        generation = self._cache_epoch.get(key, 0)
         hit = self._cache.get(key)
         if hit and self._clock() - hit[0] < CACHE_TTL:
+            logger.debug("memory_context_cache_hit slot=%s", member.slot)
             return hit[1]
+        logger.debug("memory_context_cache_miss slot=%s", member.slot)
         task = self._loading.get(key)
         if task is None:
-            task = asyncio.ensure_future(self._load(repo, member))
+            generation = self._cache_epoch.get(key, 0)
+            task = asyncio.ensure_future(self._load(repo, member, key, generation))
             self._loading[key] = task
             task.add_done_callback(lambda t, k=key: self._loaded(k, t))
         try:
-            return await asyncio.wait_for(asyncio.shield(task), self.settings.context_timeout)
+            result = await asyncio.wait_for(asyncio.shield(task), self.settings.context_timeout)
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
+            return result
         except asyncio.TimeoutError:
+            logger.warning("memory_context_timeout slot=%s cached_fallback=%s", member.slot, bool(hit))
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
             return hit[1] if hit else []  # БД просыпается: отвечаем без памяти, кэш прогреется
         except Exception:
+            if generation != self._cache_epoch.get(key, 0):
+                return await self.context_for(member)
             return hit[1] if hit else []
 
     def _loaded(self, key: str, task: asyncio.Future) -> None:
-        self._loading.pop(key, None)
+        if self._loading.get(key) is task:
+            self._loading.pop(key, None)
         if not task.cancelled() and task.exception():
             logger.error("Не удалось загрузить память: %r", task.exception())
 
-    async def _load(self, repo, member: Member) -> list[str]:
+    async def _load(self, repo, member: Member, key: str, generation: int) -> list[str]:
+        started = self._clock()
         lines: list[str] = []
-        limit = self.settings.memory_limit
-        if can(member.role, "memory.personal.read") and member.id is not None:
-            lines += await repo.list_memories("personal", member.id, limit)
-        if can(member.role, "memory.family.read"):
-            lines += [f"(семья) {t}" for t in await repo.list_memories("family", None, limit)]
-        lines = lines[:limit]
-        self._cache[member.slot] = (self._clock(), lines)
+        total_limit = max(0, min(int(self.settings.memory_limit), 15))
+        personal_limit = min(8, total_limit)
+        family_limit = min(7, max(0, total_limit - personal_limit))
+        disabled = set((member.settings or {}).get("memory_disabled", []))
+        if can(member.role, "memory.personal.read") and member.id is not None and "personal" not in disabled:
+            lines += await repo.list_memories("personal", member.id, personal_limit)
+        if can(member.role, "memory.family.read") and "family" not in disabled and family_limit:
+            lines += [f"(семья) {t}" for t in await repo.list_memories("family", None, family_limit)]
+        if self._cache_epoch.get(key, 0) == generation:
+            self._cache[key] = (self._clock(), lines)
+        logger.info("memory_context_loaded slot=%s personal=%d family=%d elapsed_ms=%d",
+                    member.slot, sum(not x.startswith("(семья) ") for x in lines),
+                    sum(x.startswith("(семья) ") for x in lines),
+                    int((self._clock() - started) * 1000))
         return lines
 
     async def warm(self) -> None:
@@ -77,11 +114,11 @@ class MemoryService:
             await repo.ping()
 
     # --- команды памяти ---
-    async def execute(self, member: Member, intent: Intent) -> str:
+    async def execute(self, member: Member, intent: Intent, confirmation_context: tuple | None = None) -> str:
         repo = self.storage.repo
         if repo is None:
             return M_NOT_READY
-        task = asyncio.ensure_future(self._dispatch(repo, member, intent))
+        task = asyncio.ensure_future(self._dispatch(repo, member, intent, confirmation_context))
         task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
         try:
             return await asyncio.wait_for(asyncio.shield(task), self.op_timeout)
@@ -91,13 +128,13 @@ class MemoryService:
             logger.exception("Ошибка команды памяти")
             return M_ERROR
 
-    async def _dispatch(self, repo, member: Member, intent: Intent) -> str:
+    async def _dispatch(self, repo, member: Member, intent: Intent, confirmation_context: tuple | None = None) -> str:
         if intent.kind == "remember":
             return await self._remember(repo, member, intent)
         if intent.kind == "list":
             return await self._list(repo, member, intent)
         if intent.kind == "forget":
-            return await self._forget(repo, member, intent)
+            return await self._forget(repo, member, intent, confirmation_context)
         if intent.kind == "toggle":
             return await self._toggle(repo, member, intent)
         return M_ERROR
@@ -118,7 +155,7 @@ class MemoryService:
         if member.id is not None and await repo.is_memory_disabled(member.id, scope):
             return "Запоминание этой категории выключено."
         added = await repo.add_memory(scope, owner, text, norm(text))
-        self._cache.clear()
+        self._invalidate_cache()
         if added:
             return "Запомнила для всей семьи." if scope == "family" else "Запомнила в личную память."
         return "Я это уже помню."
@@ -165,21 +202,68 @@ class MemoryService:
         tail = " Есть и другие записи." if len(items) > 5 else ""
         return "Я помню: " + "; ".join(t.rstrip(".") for t in shown) + "." + tail
 
-    async def _forget(self, repo, member: Member, intent: Intent) -> str:
+    async def _forget(self, repo, member: Member, intent: Intent, confirmation_context: tuple | None) -> str:
         needle = norm(intent.text)
         if len(needle) < 3:
             return "Скажите, что именно забыть."
-        removed = 0
+        scopes = []
         if can(member.role, "memory.personal.write") and member.id is not None:
-            removed += await repo.delete_memories("personal", member.id, needle)
+            scopes.append(("personal", member.id))
         if can(member.role, "memory.family.write"):
-            removed += await repo.delete_memories("family", None, needle)
-        self._cache.clear()
-        return f"Забыла записей: {removed}." if removed else "Ничего подходящего не нашла."
+            scopes.append(("family", None))
+        candidates = []
+        for scope, owner in scopes:
+            for row in await repo.find_memories(scope, owner, needle, 30):
+                candidates.append((scope, owner, row["id"], row["text"], row["text_norm"]))
+        if not candidates:
+            return "Ничего подходящего не нашла."
+        exact = [r for r in candidates if r[4] == needle]
+        if len(exact) == 1 and len(candidates) == 1:
+            scope, owner, memory_id, _, _ = exact[0]
+            removed = await repo.delete_memory_ids(scope, owner, [memory_id])
+            self._invalidate_cache()
+            return f"Забыла записей: {removed}."
+        if confirmation_context is None:
+            return "Нашла несколько похожих записей. Повторите команду из активного профиля, чтобы подтвердить удаление."
+        records = [(scope, owner, memory_id, text_) for scope, owner, memory_id, text_, _ in candidates[:4]]
+        self._pending_forget[confirmation_context] = PendingForget(self._clock(), records)
+        preview = "; ".join(f"{'семейная' if s == 'family' else 'личная'}: {t}" for s, _, _, t in records)
+        more = f" Нашла всего {len(candidates)}; показываю первые {len(records)} и удалю только показанные." if len(candidates) > 4 else ""
+        return f"Нашла {len(candidates)} записей: {preview}.{more} Удалить именно показанные? Скажите «да» или «нет» в течение минуты."
+
+    async def confirm_pending(self, member: Member, raw: str, confirmation_context: tuple) -> str | None:
+        pending = self._pending_forget.get(confirmation_context)
+        if pending is None:
+            return None
+        if self._clock() - pending.created > FORGET_CONFIRM_TTL:
+            self._pending_forget.pop(confirmation_context, None)
+            return "Время подтверждения истекло. Повторите команду, если нужно."
+        answer = norm(raw)
+        if answer in {"нет", "не надо", "отмена", "отмени", "стоп"}:
+            self._pending_forget.pop(confirmation_context, None)
+            return "Хорошо, ничего не удалила."
+        if answer not in {"да", "подтверждаю", "удаляй", "да удали"}:
+            self._pending_forget.pop(confirmation_context, None)
+            return None
+        self._pending_forget.pop(confirmation_context, None)
+        removed = 0
+        repo = self.storage.repo
+        if repo is None:
+            return M_NOT_READY
+        for scope, owner, memory_id, _ in pending.records:
+            removed += await repo.delete_memory_ids(scope, owner, [memory_id])
+        self._invalidate_cache()
+        return f"Подтверждено. Забыла записей: {removed}."
 
     async def _toggle(self, repo, member: Member, intent: Intent) -> str:
         if not can(member.role, "memory.settings") or member.id is None:
             return "Менять настройки памяти могут только взрослые."
         await repo.set_memory_disabled(member.id, intent.scope, not intent.enabled)
+        settings = dict(member.settings or {})
+        disabled = set(settings.get("memory_disabled", []))
+        (disabled.discard if intent.enabled else disabled.add)(intent.scope)
+        settings["memory_disabled"] = sorted(disabled)
+        member.settings = settings
+        self._invalidate_cache(member.slot)
         what = "семейных" if intent.scope == "family" else "личных"
         return f"Запоминание {what} данных {'включено' if intent.enabled else 'выключено'}."

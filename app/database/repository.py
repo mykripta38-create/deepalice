@@ -95,6 +95,26 @@ class Repository:
                 await s.execute(delete(Memory).where(Memory.id.in_(ids)))
             return len(ids)
 
+    async def find_memories(self, scope: str, member_id: int | None, needle_norm: str, limit: int = 30) -> list[dict]:
+        async with self._sm() as s:
+            q = self._owner(
+                select(Memory.id, Memory.text, Memory.text_norm).where(
+                    Memory.scope == scope,
+                    Memory.text_norm.contains(needle_norm, autoescape=True),
+                ),
+                member_id,
+            )
+            rows = (await s.execute(q.order_by(Memory.id.desc()).limit(limit))).all()
+            return [{"id": row[0], "text": row[1], "text_norm": row[2]} for row in rows]
+
+    async def delete_memory_ids(self, scope: str, member_id: int | None, memory_ids: list[int]) -> int:
+        if not memory_ids:
+            return 0
+        async with self._sm() as s, s.begin():
+            q = self._owner(delete(Memory).where(Memory.scope == scope, Memory.id.in_(memory_ids)), member_id)
+            result = await s.execute(q)
+            return result.rowcount or 0
+
     # --- история ---
     async def save_turn(self, session_id: str, device_key: str, member_id: int | None, user_text: str, assistant_text: str) -> None:
         archive_key = profile_archive_session_id(session_id, device_key, member_id)

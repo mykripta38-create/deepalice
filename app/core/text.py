@@ -28,7 +28,7 @@ def extract_digits(text: str) -> str:
 _SECRET_RE = re.compile(
     r"(парол|password|passwd|api[\s_-]?key|апи[\s_-]?ключ|токен|token|secret[\s_-]?key|"
     r"секретн\w*\s+(?:ключ|код|слово)|"
-    r"пин[\s-]?код|\bpin\b|\bcvv\b|\bcvc\b|sk-[A-Za-z0-9_-]{12,})",
+    r"пин[\s-]?код|\bпин\b|\bpin\b|\bcvv\b|\bcvc\b|sk-[A-Za-z0-9_-]{12,})",
     re.IGNORECASE,
 )
 _LONG_NUMBER_RE = re.compile(r"\d(?:[\s-]?\d){9,}")

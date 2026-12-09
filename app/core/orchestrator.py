@@ -122,9 +122,13 @@ class Orchestrator:
 
         member = self.profiles.current(device_key)
         epoch = self.profiles.epoch(device_key)
+        confirmation_context = (device_key, session_id, member.slot, epoch)
+        confirmation_reply = await self.memory.confirm_pending(member, utterance, confirmation_context)
+        if confirmation_reply is not None:
+            return confirmation_reply, False
 
         if intent is not None and intent.kind in MEMORY_KINDS:
-            reply = await self.memory.execute(member, intent)
+            reply = await self.memory.execute(member, intent, confirmation_context=confirmation_context)
             if intent.kind == "list" and not self.profiles.is_valid(device_key, member.slot, epoch):
                 return STALE_ANSWER, False
             return reply, False
