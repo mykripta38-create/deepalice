@@ -109,7 +109,7 @@ def parse_intent(raw: str) -> Intent | None:
     tokens = t.split()
 
     # Память раньше режимов: «запомни … Саша … включить» не должно переключать профиль.
-    if tokens[0] in {"запомни", "запиши", "сохрани", "добавь"}:
+    if _REMEMBER_HEAD.match(raw):
         return _parse_remember(raw, tokens)
     if t.startswith(("что ты помнишь", "что ты знаешь обо мне", "что ты знаешь про меня")):
         if "семь" in t:
