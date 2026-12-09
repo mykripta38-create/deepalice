@@ -50,7 +50,9 @@ class MemoryService:
         disabled = set((member.settings or {}).get("memory_disabled", []))
         hit = self._cache.get(key)
         if hit and self._clock() - hit[0] < CACHE_TTL:
+            logger.debug("memory_context_cache_hit slot=%s", member.slot)
             return hit[1]
+        logger.debug("memory_context_cache_miss slot=%s", member.slot)
         task = self._loading.get(key)
         if task is None:
             task = asyncio.ensure_future(self._load(repo, member))
@@ -59,6 +61,7 @@ class MemoryService:
         try:
             return await asyncio.wait_for(asyncio.shield(task), self.settings.context_timeout)
         except asyncio.TimeoutError:
+            logger.warning("memory_context_timeout slot=%s cached_fallback=%s", member.slot, bool(hit))
             return hit[1] if hit else []  # БД просыпается: отвечаем без памяти, кэш прогреется
         except Exception:
             return hit[1] if hit else []
@@ -204,11 +207,11 @@ class MemoryService:
             return f"Забыла записей: {removed}."
         if confirmation_context is None:
             return "Нашла несколько похожих записей. Повторите команду из активного профиля, чтобы подтвердить удаление."
-        records = [(scope, owner, memory_id, text_) for scope, owner, memory_id, text_, _ in candidates]
+        records = [(scope, owner, memory_id, text_) for scope, owner, memory_id, text_, _ in candidates[:4]]
         self._pending_forget[confirmation_context] = PendingForget(self._clock(), records)
-        preview = "; ".join(f"{'семейная' if s == 'family' else 'личная'}: {t}" for s, _, _, t in records[:4])
-        more = f" И ещё {len(records) - 4}." if len(records) > 4 else ""
-        return f"Нашла {len(records)} записей: {preview}.{more} Удалить именно их? Скажите «да» или «нет» в течение минуты."
+        preview = "; ".join(f"{'семейная' if s == 'family' else 'личная'}: {t}" for s, _, _, t in records)
+        more = f" Нашла всего {len(candidates)}; показываю первые {len(records)} и удалю только показанные." if len(candidates) > 4 else ""
+        return f"Нашла {len(candidates)} записей: {preview}.{more} Удалить именно показанные? Скажите «да» или «нет» в течение минуты."
 
     async def confirm_pending(self, member: Member, raw: str, confirmation_context: tuple) -> str | None:
         pending = self._pending_forget.get(confirmation_context)
