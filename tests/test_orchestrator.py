@@ -140,6 +140,19 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual([m["role"] for m in ai.sent[1]], ["system", "user"])
 
 
+
+    def test_memory_database_error_never_claims_success_or_calls_ai(self):
+        class FailingRepo(FakeRepo):
+            async def add_memory(self, scope, member_id, text, norm_):
+                raise RuntimeError("database unavailable")
+
+        ai = FakeAI("я сохранила")
+        o = make_orch(ai, FailingRepo())
+        reply = run(o.handle(make_body("запомни для всей семьи: поездка в музей")))
+        self.assertEqual(reply[0], "Не получилось обратиться к памяти. Попробуйте ещё раз.")
+        self.assertNotIn("Запомнила", reply[0])
+        self.assertEqual(ai.calls, [])
+
     def test_children_cannot_write_family_memory_but_can_write_personal(self):
         for slot, name in (("child1", "Вика"), ("child2", "Саша")):
             repo = FakeRepo()
