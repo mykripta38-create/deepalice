@@ -49,6 +49,10 @@ class FamilyMemoryVoiceRoutingTests(unittest.TestCase):
                 self.assertEqual(intent.scope, "family")
                 self.assertEqual(intent.text, expected_text)
 
+        # Обычные бытовые команды с теми же глаголами не должны попадать в память.
+        self.assertIsNone(parse_intent("добавь соль в суп"))
+        self.assertIsNone(parse_intent("сохрани фото на потом"))
+
     def test_adult_family_phrase_is_written_to_family_scope(self):
         repo = FakeRepo()
         orchestrator = make_orchestrator(repo=repo)
