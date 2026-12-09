@@ -148,10 +148,15 @@ class OrchestratorTests(unittest.TestCase):
 
         ai = FakeAI("я сохранила")
         o = make_orch(ai, FailingRepo())
-        # Memory writes are unavailable to guests; authenticate as an adult first.
-        run(o.handle(make_body("включи взрослый режим")))
-        run(o.handle(make_body("один два три четыре")))
-        reply = run(o.handle(make_body("запомни для всей семьи: поездка в музей")))
+        async def scenario():
+            switch_reply = await o.handle(make_body("включи взрослый режим"))
+            pin_reply = await o.handle(make_body("один два три четыре"))
+            reply = await o.handle(make_body("запомни для всей семьи: поездка в музей"))
+            return switch_reply, pin_reply, reply
+
+        switch_reply, pin_reply, reply = run(scenario())
+        self.assertEqual(switch_reply[0], "Назовите PIN-код.")
+        self.assertIn("Готово. Активен профиль:", pin_reply[0])
         self.assertEqual(reply[0], "Не получилось обратиться к памяти. Попробуйте ещё раз.")
         self.assertNotIn("Запомнила", reply[0])
         self.assertEqual(ai.calls, [])
