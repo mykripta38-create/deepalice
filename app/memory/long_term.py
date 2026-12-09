@@ -39,7 +39,15 @@ class MemoryService:
         self.storage, self.settings, self._clock, self.op_timeout = storage, settings, clock, op_timeout
         self._cache: dict[str, tuple[float, list[str]]] = {}
         self._loading: dict[str, asyncio.Future] = {}
+        self._cache_epoch: dict[str, int] = {}
         self._pending_forget: dict[tuple, PendingForget] = {}
+
+    def _invalidate_cache(self, slot: str | None = None) -> None:
+        keys = {slot} if slot is not None else set(self._cache) | set(self._loading)
+        for key in keys:
+            self._cache.pop(key, None)
+            self._cache_epoch[key] = self._cache_epoch.get(key, 0) + 1
+            self._loading.pop(key, None)
 
     # --- контекст для модели (критический путь: короткий таймаут) ---
     async def context_for(self, member: Member) -> list[str]:
@@ -47,7 +55,6 @@ class MemoryService:
         if repo is None or not (can(member.role, "memory.personal.read") or can(member.role, "memory.family.read")):
             return []
         key = member.slot
-        disabled = set((member.settings or {}).get("memory_disabled", []))
         hit = self._cache.get(key)
         if hit and self._clock() - hit[0] < CACHE_TTL:
             logger.debug("memory_context_cache_hit slot=%s", member.slot)
@@ -55,7 +62,8 @@ class MemoryService:
         logger.debug("memory_context_cache_miss slot=%s", member.slot)
         task = self._loading.get(key)
         if task is None:
-            task = asyncio.ensure_future(self._load(repo, member))
+            generation = self._cache_epoch.get(key, 0)
+            task = asyncio.ensure_future(self._load(repo, member, key, generation))
             self._loading[key] = task
             task.add_done_callback(lambda t, k=key: self._loaded(k, t))
         try:
@@ -67,11 +75,12 @@ class MemoryService:
             return hit[1] if hit else []
 
     def _loaded(self, key: str, task: asyncio.Future) -> None:
-        self._loading.pop(key, None)
+        if self._loading.get(key) is task:
+            self._loading.pop(key, None)
         if not task.cancelled() and task.exception():
             logger.error("Не удалось загрузить память: %r", task.exception())
 
-    async def _load(self, repo, member: Member) -> list[str]:
+    async def _load(self, repo, member: Member, key: str, generation: int) -> list[str]:
         started = self._clock()
         lines: list[str] = []
         total_limit = max(0, min(int(self.settings.memory_limit), 15))
@@ -82,7 +91,8 @@ class MemoryService:
             lines += await repo.list_memories("personal", member.id, personal_limit)
         if can(member.role, "memory.family.read") and "family" not in disabled and family_limit:
             lines += [f"(семья) {t}" for t in await repo.list_memories("family", None, family_limit)]
-        self._cache[member.slot] = (self._clock(), lines)
+        if self._cache_epoch.get(key, 0) == generation:
+            self._cache[key] = (self._clock(), lines)
         logger.info("memory_context_loaded slot=%s personal=%d family=%d elapsed_ms=%d",
                     member.slot, sum(not x.startswith("(семья) ") for x in lines),
                     sum(x.startswith("(семья) ") for x in lines),
@@ -137,7 +147,7 @@ class MemoryService:
         if member.id is not None and await repo.is_memory_disabled(member.id, scope):
             return "Запоминание этой категории выключено."
         added = await repo.add_memory(scope, owner, text, norm(text))
-        self._cache.clear()
+        self._invalidate_cache()
         if added:
             return "Запомнила для всей семьи." if scope == "family" else "Запомнила в личную память."
         return "Я это уже помню."
@@ -203,7 +213,7 @@ class MemoryService:
         if len(exact) == 1 and len(candidates) == 1:
             scope, owner, memory_id, _, _ = exact[0]
             removed = await repo.delete_memory_ids(scope, owner, [memory_id])
-            self._cache.clear()
+            self._invalidate_cache()
             return f"Забыла записей: {removed}."
         if confirmation_context is None:
             return "Нашла несколько похожих записей. Повторите команду из активного профиля, чтобы подтвердить удаление."
@@ -234,7 +244,7 @@ class MemoryService:
             return M_NOT_READY
         for scope, owner, memory_id, _ in pending.records:
             removed += await repo.delete_memory_ids(scope, owner, [memory_id])
-        self._cache.clear()
+        self._invalidate_cache()
         return f"Подтверждено. Забыла записей: {removed}."
 
     async def _toggle(self, repo, member: Member, intent: Intent) -> str:
@@ -246,6 +256,6 @@ class MemoryService:
         (disabled.discard if intent.enabled else disabled.add)(intent.scope)
         settings["memory_disabled"] = sorted(disabled)
         member.settings = settings
-        self._cache.pop(member.slot, None)
+        self._invalidate_cache(member.slot)
         what = "семейных" if intent.scope == "family" else "личных"
         return f"Запоминание {what} данных {'включено' if intent.enabled else 'выключено'}."
