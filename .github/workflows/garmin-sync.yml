@@ -1,0 +1,37 @@
+name: Garmin Connect sync
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: garmin-connect-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "garmin-personal-mcp==0.4.0"
+      - name: Sync Garmin data to Neon
+        env:
+          GARMIN_PERSONAL_API_KEY: ${{ secrets.GARMIN_PERSONAL_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GARMIN_SYNC_DAYS: "90"
+          GARMIN_WELLNESS_DAYS: "7"
+        run: python -m app.garmin_sync
