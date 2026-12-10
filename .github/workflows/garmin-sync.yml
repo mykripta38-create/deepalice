@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "app/garmin_sync.py"
+      - "tests/test_garmin_sync.py"
       - ".github/workflows/garmin-sync.yml"
   schedule:
     - cron: "23 2 * * *"
@@ -30,8 +31,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
           pip install "garmin-personal-mcp==0.4.0"
+      - name: Run mocked Garmin sync tests
+        run: python -m pytest -q tests/test_garmin_sync.py
       - name: Compile sync worker
         run: python -m compileall -q app/garmin_sync.py
 
