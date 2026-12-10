@@ -224,7 +224,7 @@ def main() -> int:
         raise RuntimeError("DATABASE_URL is not configured")
     today = date.today()  # GitHub Actions runner uses UTC; overlap window handles local offsets.
     with _connect() as conn:
-        for statement in DDL.split(\";\"):
+        for statement in DDL.split(";"):
             if statement.strip():
                 conn.execute(statement)
         conn.commit()
